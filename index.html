@@ -1,0 +1,3273 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TimeBlock Planner — Bi-Weekly Schedule & Compare</title>
+
+  <!-- Early theme boot script to prevent flash of wrong theme -->
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('timeblock_planner_theme_v1');
+        if (savedTheme === 'light') {
+          document.documentElement.classList.remove('dark');
+        } else {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN with class-based dark mode -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            canvasDark: '#0b1120',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    /* Prevent text selection during drag-painting */
+    .no-select {
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    /* Smooth touch dragging on the weekly grid */
+    .paint-grid {
+      touch-action: none;
+    }
+
+    /* Snappy cell transitions */
+    .grid-cell {
+      transition: background-color 70ms ease, border-color 70ms ease, filter 70ms ease;
+    }
+
+    /* Smooth donut slice hover transition */
+    .donut-segment {
+      transition: opacity 150ms ease, stroke-width 150ms ease;
+      cursor: pointer;
+    }
+
+    /* Theme-aware scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    html.dark ::-webkit-scrollbar-track {
+      background: #0b1120;
+    }
+    html.dark ::-webkit-scrollbar-thumb {
+      background: #334155;
+    }
+    html.dark ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    /* Ensure native select dropdown options stay legible in dark mode */
+    html.dark select option {
+      background-color: #0f172a;
+      color: #f1f5f9;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 dark:bg-canvasDark text-slate-800 dark:text-slate-100 font-sans min-h-screen antialiased transition-colors duration-200 selection:bg-slate-300 dark:selection:bg-slate-700">
+
+  <!-- ===================================================================== -->
+  <!-- STICKY TOP NAVIGATION BAR                                             -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors duration-200">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2.5">
+
+      <!-- Left: Brand + 2 Primary Tabs -->
+      <div class="flex items-center gap-3 sm:gap-5">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center shadow-sm">
+            <i data-lucide="clock" class="w-4 h-4"></i>
+          </div>
+          <span class="font-semibold text-slate-900 dark:text-slate-100 tracking-tight text-sm sm:text-base">
+            TimeBlock<span class="font-normal text-slate-500 dark:text-slate-400 ml-1">Planner</span>
+          </span>
+        </div>
+
+        <!-- 2-Tab Switcher -->
+        <nav class="flex bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800" aria-label="Main Tabs">
+          <button id="tab-btn-planner"
+            class="px-3 py-1 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
+            <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+            <span>Planner</span>
+          </button>
+          <button id="tab-btn-compare"
+            class="px-3 py-1 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
+            <i data-lucide="git-compare-arrows" class="w-3.5 h-3.5"></i>
+            <span>Compare &amp; Plans</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Right: Plan Switcher, Save As New Plan, JP/EN Toggle, Dark/Light Toggle -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Plan Selector -->
+        <div class="flex items-center bg-slate-100/80 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 gap-1.5">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 hidden sm:inline">Plan</span>
+          <select id="header-plan-select"
+            class="bg-transparent text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer pr-1 max-w-[140px] truncate"
+            title="Switch active schedule plan"></select>
+        </div>
+
+        <!-- Quick Save As New Plan Button -->
+        <button id="header-new-plan-btn"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition shadow-sm"
+          title="Save a snapshot as a new plan">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Save As New</span>
+        </button>
+
+        <!-- Language Toggle (JP / EN) -->
+        <div class="flex bg-slate-100 dark:bg-slate-950 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800" title="Toggle day & time labels">
+          <button id="lang-btn-jp" class="px-2 py-1 text-[11px] font-semibold rounded-md transition">JP 月〜日</button>
+          <button id="lang-btn-en" class="px-2 py-1 text-[11px] font-semibold rounded-md transition">EN Mon–Sun</button>
+        </div>
+
+        <!-- Dark / Light Mode Toggle -->
+        <button id="theme-toggle-btn"
+          class="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition"
+          title="Toggle Dark / Light Mode"
+          aria-label="Toggle Dark or Light Mode">
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+          <i data-lucide="moon" class="w-4 h-4 block dark:hidden text-slate-600"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN CONTENT                                                          -->
+  <!-- ===================================================================== -->
+  <main class="max-w-7xl mx-auto px-3 sm:px-5 py-3.5">
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: PLANNER                                                      -->
+    <!-- =================================================================== -->
+    <section id="view-planner" class="space-y-3">
+
+      <!-- TOP CATEGORY PALETTE & BRUSH BAR -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-2.5 sm:px-3.5 sm:py-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+
+          <!-- Category Brush Pills -->
+          <div id="brush-palette" class="flex flex-wrap items-center gap-1.5 flex-1">
+            <!-- Populated via JS -->
+          </div>
+
+          <!-- Utility Controls: Eraser, Undo, Clear, Manage Categories -->
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div class="h-5 w-px bg-slate-200 dark:bg-slate-800 hidden md:block mx-0.5"></div>
+
+            <button id="btn-eraser"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition"
+              title="Eraser tool (Tip: Right-click & drag anytime to erase)">
+              <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+              <span>Eraser</span>
+            </button>
+
+            <button id="btn-undo"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              title="Undo last edit (Ctrl+Z / Cmd+Z)">
+              <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Undo</span>
+            </button>
+
+            <button id="btn-clear-grid"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:border-rose-200 dark:hover:border-rose-900/60 transition"
+              title="Clear schedule blocks">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Clear</span>
+            </button>
+
+            <button id="btn-manage-categories"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 transition"
+              title="Add, edit, or delete categories">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+              <span>Manage Categories</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TWO-COLUMN WORKSPACE: TIMETABLE (LEFT) + LIVE DISTRIBUTION (RIGHT) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+
+        <!-- INTERACTIVE 24x7 WEEKLY TIMETABLE CARD -->
+        <div class="lg:col-span-8 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+
+          <!-- BI-WEEKLY VIEW & PAINT MODE TOOLBAR -->
+          <div class="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/80 dark:bg-slate-950/50">
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- 3-Way Segmented Mode Control -->
+              <div class="inline-flex bg-slate-200/70 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800" role="tablist" aria-label="Bi-weekly View Mode">
+                <button id="week-mode-both" type="button"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1">
+                  <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                  <span>Both (Sync)</span>
+                </button>
+                <button id="week-mode-a" type="button"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold transition">
+                  Week A
+                </button>
+                <button id="week-mode-b" type="button"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold transition">
+                  Week B
+                </button>
+              </div>
+
+              <!-- Contextual Paint Behavior Hint Badge -->
+              <span id="week-mode-hint"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border">
+                <!-- Populated via JS -->
+              </span>
+            </div>
+
+            <!-- Copy A->B / Copy B->A Sync Controls -->
+            <div class="flex items-center gap-1.5">
+              <button id="btn-copy-a-to-b" type="button"
+                class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition"
+                title="Overwrite Week B with Week A's schedule (undoable)">
+                <i data-lucide="copy" class="w-3 h-3"></i>
+                <span>Copy A → B</span>
+              </button>
+              <button id="btn-copy-b-to-a" type="button"
+                class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition"
+                title="Overwrite Week A with Week B's schedule (undoable)">
+                <i data-lucide="copy" class="w-3 h-3"></i>
+                <span>Copy B → A</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Compact Brush Readout Sub-bar -->
+          <div class="px-3.5 py-1.5 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900">
+            <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <span class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200" id="active-brush-readout"></span>
+              <span class="hidden sm:inline text-slate-300 dark:text-slate-700">•</span>
+              <span class="hidden sm:inline">Drag to paint • Click same block to clear • Right-click erase</span>
+            </div>
+            <span id="grid-saved-meta" class="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">Auto-saved</span>
+          </div>
+
+          <!-- 24x7 Table Body -->
+          <div class="overflow-x-auto max-h-[78vh] overflow-y-auto p-2 sm:p-2.5">
+            <div class="min-w-[540px] no-select">
+              <!-- Sticky Column Headers: Start, End, Mon..Sun -->
+              <div id="timetable-header"
+                class="sticky top-0 z-20 grid grid-cols-[46px_46px_repeat(7,minmax(0,1fr))] gap-[3px] pb-1.5 pt-0.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                <!-- Populated via JS -->
+              </div>
+              <!-- 24 Hourly Rows -->
+              <div id="timetable-body" class="paint-grid flex flex-col gap-[2.5px]">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE TIME DISTRIBUTION SIDE PANEL -->
+        <div class="lg:col-span-4 lg:sticky lg:top-[64px] space-y-3.5">
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div class="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 space-y-2">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="pie-chart" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
+                  <h2 class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">Time Distribution</h2>
+                </div>
+                <span id="dist-total-badge" class="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">168h / wk</span>
+              </div>
+
+              <!-- Stats Basis Toggle Pills -->
+              <div class="grid grid-cols-4 gap-1 bg-slate-200/70 dark:bg-slate-900 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-800" id="dist-mode-bar">
+                <button type="button" data-dist-mode="avg" class="py-1 rounded-md text-[10.5px] font-semibold transition">Avg / Wk</button>
+                <button type="button" data-dist-mode="total" class="py-1 rounded-md text-[10.5px] font-semibold transition">2-Wk</button>
+                <button type="button" data-dist-mode="A" class="py-1 rounded-md text-[10.5px] font-semibold transition">Week A</button>
+                <button type="button" data-dist-mode="B" class="py-1 rounded-md text-[10.5px] font-semibold transition">Week B</button>
+              </div>
+            </div>
+
+            <div class="p-3.5">
+              <!-- Interactive SVG Donut Chart -->
+              <div class="flex flex-col items-center justify-center mb-3.5">
+                <div id="donut-wrapper" class="relative w-40 h-40 flex items-center justify-center">
+                  <!-- SVG rendered via JS -->
+                </div>
+                <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Hover a slice or row to inspect</p>
+              </div>
+
+              <!-- Summary Breakdown Table -->
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-slate-100 dark:border-slate-800 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      <th class="pb-1.5 pr-1">Category</th>
+                      <th class="pb-1.5 px-1.5 text-right">Hours</th>
+                      <th class="pb-1.5 pl-1.5 text-right">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody id="distribution-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+                    <!-- Populated via JS -->
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Quick Export Actions -->
+              <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">Quick Export</div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <button id="quick-export-png"
+                    class="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition shadow-xs"
+                    title="Export theme-matched schedule & chart as PNG image">
+                    <i data-lucide="image-down" class="w-3.5 h-3.5"></i>
+                    <span>PNG</span>
+                  </button>
+                  <button id="quick-export-csv"
+                    class="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+                    title="Export Excel-ready UTF-8 CSV (Week A, Week B & Summary)">
+                    <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                    <span>CSV</span>
+                  </button>
+                  <button id="quick-export-json"
+                    class="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+                    title="Export full JSON backup">
+                    <i data-lucide="braces" class="w-3.5 h-3.5"></i>
+                    <span>JSON</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: COMPARE & PLANS                                              -->
+    <!-- =================================================================== -->
+    <section id="view-compare" class="hidden space-y-4">
+
+      <!-- PLAN MANAGER BAR -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/70 dark:bg-slate-950/40">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <i data-lucide="folder-kanban" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
+              <span>Saved Plans &amp; Snapshots</span>
+              <span id="plans-count-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">0</span>
+            </h2>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="cmp-btn-blank"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition">
+              <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+              <span>New Blank</span>
+            </button>
+            <button id="cmp-btn-dup-active"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition">
+              <i data-lucide="copy-plus" class="w-3.5 h-3.5"></i>
+              <span>Duplicate Active</span>
+            </button>
+
+            <div class="h-5 w-px bg-slate-200 dark:bg-slate-800 mx-0.5 hidden sm:block"></div>
+
+            <button id="cmp-btn-export-json"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Export All JSON</span>
+            </button>
+            <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>Import JSON</span>
+              <input type="file" id="cmp-input-import-json" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Saved Plans Cards -->
+        <div id="saved-plans-grid" class="p-3.5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <!-- Populated via JS -->
+        </div>
+      </div>
+
+      <!-- QUARTER / MONTH SIDE-BY-SIDE COMPARISON -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-950/40">
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-2">
+              <i data-lucide="git-compare-arrows" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
+              <h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Quarter / Month Comparison</h2>
+            </div>
+
+            <!-- Comparison Basis Switcher -->
+            <div class="inline-flex bg-slate-200/70 dark:bg-slate-900 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800" id="compare-basis-bar">
+              <button type="button" data-cmp-basis="avg" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition">Avg / Wk</button>
+              <button type="button" data-cmp-basis="A" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition">Week A</button>
+              <button type="button" data-cmp-basis="B" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition">Week B</button>
+            </div>
+          </div>
+
+          <!-- Plan A vs Plan B Dropdowns -->
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1">
+              <span class="w-2.5 h-2.5 rounded-sm bg-slate-400 dark:bg-slate-500"></span>
+              <span class="text-[11px] font-medium text-slate-400 dark:text-slate-500">Plan A:</span>
+              <select id="compare-select-a" class="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none cursor-pointer"></select>
+            </div>
+            <i data-lucide="arrow-right" class="w-4 h-4 text-slate-400 dark:text-slate-600 hidden sm:block"></i>
+            <div class="flex items-center gap-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1">
+              <span class="w-2.5 h-2.5 rounded-sm bg-sky-500 dark:bg-sky-400"></span>
+              <span class="text-[11px] font-medium text-slate-400 dark:text-slate-500">Plan B:</span>
+              <select id="compare-select-b" class="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none cursor-pointer"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-4 space-y-6">
+          <!-- Delta Summary Table + Grouped Bar Chart -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- Delta Summary Table -->
+            <div class="lg:col-span-7 overflow-x-auto">
+              <div class="flex items-center justify-between mb-2.5">
+                <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Delta Summary</h3>
+                <span id="cmp-basis-label" class="text-[11px] text-slate-400 dark:text-slate-500">Weekly Average (168h)</span>
+              </div>
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    <th class="pb-2 pr-2">Category</th>
+                    <th id="cmp-th-a" class="pb-2 px-2 text-right">Plan A</th>
+                    <th id="cmp-th-b" class="pb-2 px-2 text-right">Plan B</th>
+                    <th class="pb-2 px-2 text-right">Delta</th>
+                    <th class="pb-2 pl-2 text-center w-24 hidden sm:table-cell">Diff Bar</th>
+                  </tr>
+                </thead>
+                <tbody id="compare-delta-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs">
+                  <!-- Populated via JS -->
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Grouped Horizontal Bar Chart -->
+            <div class="lg:col-span-5">
+              <div class="flex items-center justify-between mb-2.5">
+                <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Hours Comparison</h3>
+                <div class="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-sm bg-slate-400 dark:bg-slate-600 inline-block"></span>
+                    <span id="bar-legend-a">Plan A</span>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-sm bg-sky-500 dark:bg-sky-400 inline-block"></span>
+                    <span id="bar-legend-b">Plan B</span>
+                  </span>
+                </div>
+              </div>
+              <div id="compare-bar-chart" class="space-y-2.5">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+          </div>
+
+          <hr class="border-slate-100 dark:border-slate-800" />
+
+          <!-- Visual Schedule Diff Side-by-Side Mini-Grids -->
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2.5 mb-3">
+              <div>
+                <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Visual Schedule Diff (24 × 7)</h3>
+                <p id="diff-summary-text" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"></p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <!-- Diff Mini-Grid Mode Toggle -->
+                <div class="inline-flex bg-slate-200/70 dark:bg-slate-950 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800" id="diff-view-bar">
+                  <button type="button" data-diff-view="both" class="px-2 py-1 rounded-md text-[11px] font-semibold transition">Combined</button>
+                  <button type="button" data-diff-view="A" class="px-2 py-1 rounded-md text-[11px] font-semibold transition">Week A</button>
+                  <button type="button" data-diff-view="B" class="px-2 py-1 rounded-md text-[11px] font-semibold transition">Week B</button>
+                </div>
+
+                <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                  <input type="checkbox" id="toggle-highlight-diff" checked
+                    class="rounded border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 accent-sky-500" />
+                  <span>Highlight differences</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <!-- Mini-Grid A -->
+              <div class="border border-slate-200 dark:border-slate-800 rounded-xl p-3 bg-slate-50/60 dark:bg-slate-950/60 overflow-x-auto">
+                <div class="flex items-center justify-between mb-2">
+                  <span id="minigrid-title-a" class="text-xs font-semibold text-slate-700 dark:text-slate-200">Plan A</span>
+                  <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-500 dark:text-slate-400">Baseline</span>
+                </div>
+                <div id="minigrid-a" class="min-w-[320px]"></div>
+              </div>
+
+              <!-- Mini-Grid B -->
+              <div class="border border-slate-200 dark:border-slate-800 rounded-xl p-3 bg-slate-50/60 dark:bg-slate-950/60 overflow-x-auto">
+                <div class="flex items-center justify-between mb-2">
+                  <span id="minigrid-title-b" class="text-xs font-semibold text-slate-700 dark:text-slate-200">Plan B</span>
+                  <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">Target</span>
+                </div>
+                <div id="minigrid-b" class="min-w-[320px]"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- FLOATING TOOLTIP (Timetable & Diff Grids)                             -->
+  <!-- ===================================================================== -->
+  <div id="floating-tooltip"
+    class="fixed z-50 pointer-events-none hidden px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-950 text-slate-100 text-xs shadow-xl border border-slate-700/80 max-w-xs">
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MANAGE CATEGORIES MODAL                                               -->
+  <!-- ===================================================================== -->
+  <div id="cat-modal-backdrop" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="palette" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
+          <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Manage Categories</h3>
+        </div>
+        <button id="cat-modal-close" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4">
+        <!-- Add / Edit Form -->
+        <form id="cat-form" class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <span id="cat-form-heading" class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Add New Category</span>
+            <button type="button" id="cat-form-reset-btn" class="hidden text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:underline">Cancel Edit</button>
+          </div>
+
+          <input type="hidden" id="cat-edit-id" value="" />
+
+          <div class="grid grid-cols-12 gap-2.5">
+            <div class="col-span-3">
+              <label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">Code (1–3)</label>
+              <input type="text" id="cat-input-short" maxlength="3" required placeholder="L3"
+                class="w-full px-2.5 py-1.5 text-sm font-semibold uppercase bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/50" />
+            </div>
+            <div class="col-span-9">
+              <label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">Description</label>
+              <input type="text" id="cat-input-name" maxlength="44" required placeholder="e.g., Reading / Side Project"
+                class="w-full px-2.5 py-1.5 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/50" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">Note (optional)</label>
+            <input type="text" id="cat-input-note" maxlength="60" placeholder="Short focus note or context"
+              class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/50" />
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1.5">
+              <label class="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Color &amp; Presets</label>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <div id="cat-preset-swatches" class="flex flex-wrap items-center gap-1.5"></div>
+                <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                  <input type="color" id="cat-input-color" value="#3b82f6" class="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer rounded" />
+                  <span>Custom</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Live Dark & Light Cell Preview -->
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] text-slate-400 dark:text-slate-500">Preview:</span>
+              <span id="cat-preview-cell-dark" class="px-2.5 py-1 rounded-md border text-xs font-bold min-w-[40px] text-center" title="Dark Mode Preview">L3</span>
+              <span id="cat-preview-cell-light" class="px-2.5 py-1 rounded-md border text-xs font-bold min-w-[40px] text-center" title="Light Mode Preview">L3</span>
+            </div>
+          </div>
+
+          <div class="flex justify-end pt-1">
+            <button type="submit" id="cat-form-submit"
+              class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition">
+              Add Category
+            </button>
+          </div>
+        </form>
+
+        <!-- Existing Categories List -->
+        <div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">Current Categories</div>
+          <div id="cat-modal-list" class="space-y-1.5">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- GENERIC CONFIRM / PROMPT MODAL (Zero browser alert/confirm/prompt)    -->
+  <!-- ===================================================================== -->
+  <div id="dialog-backdrop" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <h3 id="dialog-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Confirm</h3>
+        <button id="dialog-close-x" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="px-5 py-4 space-y-3">
+        <p id="dialog-message" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+        <div id="dialog-input-wrap" class="hidden">
+          <input type="text" id="dialog-input"
+            class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/50" />
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
+        <button id="dialog-cancel-btn"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+          Cancel
+        </button>
+        <button id="dialog-confirm-btn"
+          class="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TOAST NOTIFICATIONS                                                   -->
+  <!-- ===================================================================== -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION JAVASCRIPT                                                -->
+  <!-- ===================================================================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      // ===================================================================
+      // 1. CONSTANTS, PALETTES & DEFAULT BI-WEEKLY DATA
+      // ===================================================================
+      const DATA_KEY = 'timeblock_planner_data_v3';
+      const LEGACY_KEY = 'timeblock_planner_data_v2';
+      const THEME_KEY = 'timeblock_planner_theme_v1';
+      const HOURS_PER_WEEK = 168; // 24h * 7 days
+
+      const DAYS_JP = ['月', '火', '水', '木', '金', '土', '日'];
+      const DAYS_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+      const COLOR_PRESETS = [
+        '#64748b', '#3b82f6', '#f59e0b', '#10b981', '#a855f7', '#f43f5e',
+        '#06b6d4', '#f97316', '#ec4899', '#6366f1', '#14b8a6', '#84cc16',
+      ];
+
+      const DEFAULT_CATEGORIES = [
+        { id: 'N',  short: 'N',  name: 'Sleeping/Eating/etc. (Human needs)', note: 'Core daily needs',               color: '#64748b' },
+        { id: 'W',  short: 'W',  name: 'Working',                            note: 'Full-time job & commute',        color: '#3b82f6' },
+        { id: 'K',  short: 'K',  name: 'Sport / Kendo',                      note: 'Keiko & training',               color: '#f59e0b' },
+        { id: 'L1', short: 'L1', name: 'Study 1: Career Related',            note: 'Language, Technical',            color: '#10b981' },
+        { id: 'L2', short: 'L2', name: 'Study 2: For Fun',                   note: 'Music, Arts, Crafts',            color: '#a855f7' },
+        { id: 'R',  short: 'R',  name: 'Recovery',                           note: 'Entertainment, Extra Sleep',     color: '#f43f5e' },
+      ];
+
+      function createEmptyGrid() {
+        return Array.from({ length: 24 }, () => Array(7).fill(null));
+      }
+
+      function cloneGrid(grid) {
+        if (!Array.isArray(grid) || grid.length !== 24) return createEmptyGrid();
+        return grid.map(row => (Array.isArray(row) && row.length === 7 ? row.slice() : Array(7).fill(null)));
+      }
+
+      /**
+       * 2026-Q3 Week A (Kendo Sunday ON)
+       */
+      function buildDefaultQ3GridA() {
+        return [
+          ['N','N','N','N','N','N','N'],   // 00:00
+          ['N','N','N','N','N','N','N'],   // 01:00
+          ['N','N','N','N','N','N','N'],   // 02:00
+          ['N','N','N','N','N','N','N'],   // 03:00
+          ['N','N','N','N','N','N','N'],   // 04:00
+          ['N','N','N','N','N','N','N'],   // 05:00
+          ['N','N','N','N','N','N','K'],   // 06:00
+          ['W','W','W','W','W','N','K'],   // 07:00
+          ['W','W','W','W','W','N','K'],   // 08:00
+          ['W','W','W','W','W','R','K'],   // 09:00
+          ['W','W','W','W','W','R','K'],   // 10:00
+          ['W','W','W','W','W','R','R'],   // 11:00
+          ['N','N','N','N','N','R','N'],   // 12:00
+          ['W','W','W','W','W','R','R'],   // 13:00
+          ['W','W','W','W','W','R','R'],   // 14:00
+          ['W','W','W','W','W','R','R'],   // 15:00
+          ['W','W','W','W','W','R','R'],   // 16:00
+          ['W','W','W','W','W','R','R'],   // 17:00
+          ['W','K','W','K','W','R','R'],   // 18:00
+          ['N','K','L2','K','L2','R','R'], // 19:00
+          ['R','K','L2','K','L2','R','R'], // 20:00
+          ['R','K','L2','K','L2','R','R'], // 21:00
+          ['R','N','R','N','R','R','R'],   // 22:00
+          ['N','N','N','N','N','N','N'],   // 23:00
+        ];
+      }
+
+      /**
+       * 2026-Q3 Week B (Bi-weekly Sunday Kendo OFF: Sun 06–08 N, Sun 09–10 R)
+       */
+      function buildDefaultQ3GridB() {
+        const g = cloneGrid(buildDefaultQ3GridA());
+        g[6][6] = 'N';
+        g[7][6] = 'N';
+        g[8][6] = 'N';
+        g[9][6] = 'R';
+        g[10][6] = 'R';
+        return g;
+      }
+
+      /**
+       * 2026 (Early) — regular weekly (Week A and Week B identical)
+       */
+      function buildDefaultEarlyGrid() {
+        return [
+          ['N','N','N','N','N','N','N'],       // 00:00
+          ['N','N','N','N','N','N','N'],       // 01:00
+          ['N','N','N','N','N','N','N'],       // 02:00
+          ['N','N','N','N','N','N','N'],       // 03:00
+          ['N','N','N','N','N','N','N'],       // 04:00
+          ['N','N','N','N','N','N','N'],       // 05:00
+          ['N','N','N','N','N','N','N'],       // 06:00
+          ['W','W','W','W','W','W','K'],       // 07:00
+          ['W','W','W','W','W','W','K'],       // 08:00
+          ['W','W','W','W','W','W','K'],       // 09:00
+          ['W','W','W','W','W','W','K'],       // 10:00
+          ['W','W','W','W','W','W','N'],       // 11:00
+          ['N','N','N','N','N','N','N'],       // 12:00
+          ['W','W','W','W','W','W','N'],       // 13:00
+          ['W','W','W','W','W','W','N'],       // 14:00
+          ['W','W','W','W','W','W','L1'],      // 15:00
+          ['W','W','W','W','W','W','L1'],      // 16:00
+          ['W','W','W','W','W','W','R'],       // 17:00
+          ['N','N','N','N','N','N','L1'],      // 18:00
+          ['K','L1','K','K','R','R','L1'],     // 19:00
+          ['K','L1','K','K','L2','R','L1'],    // 20:00
+          ['K','R','K','R','L2','R','R'],      // 21:00
+          ['L1','L1','L1','L1','L1','L1','R'], // 22:00
+          ['L2','L2','L2','L2','L2','L2','L2'],// 23:00
+        ];
+      }
+
+      /**
+       * Normalize any plan (new bi-weekly format or legacy single-grid format)
+       */
+      function normalizePlan(rawPlan) {
+        if (!rawPlan || typeof rawPlan !== 'object') return null;
+        const hasBi = Array.isArray(rawPlan.gridA) && rawPlan.gridA.length === 24;
+        const hasSingle = Array.isArray(rawPlan.grid) && rawPlan.grid.length === 24;
+        if (!hasBi && !hasSingle) return null;
+
+        const gridA = hasBi ? cloneGrid(rawPlan.gridA) : cloneGrid(rawPlan.grid);
+        const gridB = (Array.isArray(rawPlan.gridB) && rawPlan.gridB.length === 24)
+          ? cloneGrid(rawPlan.gridB)
+          : cloneGrid(gridA);
+
+        return {
+          id: String(rawPlan.id || ('plan-' + Date.now())),
+          name: String(rawPlan.name || 'Untitled Plan'),
+          updatedAt: rawPlan.updatedAt || new Date().toISOString(),
+          gridA,
+          gridB,
+        };
+      }
+
+      // ===================================================================
+      // 2. SMART COLOR ENGINE (DARK MODE & LIGHT MODE CONTRAST)
+      // ===================================================================
+      function hexToRgb(hex) {
+        const clean = (hex || '#64748b').replace('#', '');
+        const full = clean.length === 3
+          ? clean.split('').map(ch => ch + ch).join('')
+          : clean.padEnd(6, '0').slice(0, 6);
+        const num = parseInt(full, 16);
+        return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+      }
+
+      function rgbToHsl(r, g, b) {
+        r /= 255; g /= 255; b /= 255;
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        let h = 0, s = 0;
+        const l = (max + min) / 2;
+        if (max !== min) {
+          const d = max - min;
+          s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+          switch (max) {
+            case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
+            case g: h = ((b - r) / d + 2) / 6; break;
+            case b: h = ((r - g) / d + 4) / 6; break;
+          }
+        }
+        return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+      }
+
+      function blendHexOverBg(fgHex, bgHex, alpha) {
+        const fg = hexToRgb(fgHex);
+        const bg = hexToRgb(bgHex);
+        const r = Math.round(fg.r * alpha + bg.r * (1 - alpha));
+        const g = Math.round(fg.g * alpha + bg.g * (1 - alpha));
+        const b = Math.round(fg.b * alpha + bg.b * (1 - alpha));
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+
+      /**
+       * Generate high-contrast cell fill, solid split-cell fill, border, label ink,
+       * and chart accent color from a category base hex for Dark or Light mode.
+       */
+      function getCategoryVisuals(baseHex, isDark = isDarkMode()) {
+        const { r, g, b } = hexToRgb(baseHex);
+        const { h, s } = rgbToHsl(r, g, b);
+
+        if (isDark) {
+          return {
+            bg: `rgba(${r}, ${g}, ${b}, 0.27)`,
+            bgSolid: blendHexOverBg(baseHex, '#0f172a', 0.29),
+            border: `rgba(${r}, ${g}, ${b}, 0.46)`,
+            text: `hsl(${h}, ${Math.min(Math.max(s, 18), 92)}%, 82%)`,
+            chart: `hsl(${h}, ${Math.min(Math.max(s, 22), 84)}%, 62%)`,
+            dot: `hsl(${h}, ${Math.min(Math.max(s, 22), 86)}%, 64%)`,
+          };
+        } else {
+          return {
+            bg: `rgba(${r}, ${g}, ${b}, 0.17)`,
+            bgSolid: blendHexOverBg(baseHex, '#ffffff', 0.20),
+            border: `rgba(${r}, ${g}, ${b}, 0.36)`,
+            text: `hsl(${h}, ${Math.min(Math.max(s, 20), 86)}%, 26%)`,
+            chart: `hsl(${h}, ${Math.min(Math.max(s, 22), 78)}%, 52%)`,
+            dot: baseHex,
+          };
+        }
+      }
+
+      function getEmptyVisuals(isDark = isDarkMode()) {
+        return isDark
+          ? { bg: 'rgba(15, 23, 42, 0.72)', bgSolid: '#0f172a', border: 'rgba(51, 65, 85, 0.45)', text: '#475569' }
+          : { bg: '#f8fafc', bgSolid: '#f8fafc', border: '#e2e8f0', text: '#94a3b8' };
+      }
+
+      function isDarkMode() {
+        return state.theme === 'dark';
+      }
+
+      // ===================================================================
+      // 3. APPLICATION STATE & PERSISTENCE
+      // ===================================================================
+      const state = {
+        theme: 'dark',          // 'dark' | 'light'
+        activeTab: 'planner',   // 'planner' | 'compare'
+        lang: 'jp',             // 'jp' | 'en'
+        weekViewMode: 'both',   // 'both' | 'A' | 'B'
+        distMode: 'avg',        // 'avg' | 'total' | 'A' | 'B'
+        compareBasis: 'avg',    // 'avg' | 'A' | 'B'
+        diffViewMode: 'both',   // 'both' | 'A' | 'B'
+        categories: [],
+        plans: [],
+        activePlanId: null,
+        selectedBrushId: 'W',   // category id or null (eraser)
+        comparePlanAId: null,
+        comparePlanBId: null,
+        highlightDiff: true,
+      };
+
+      // Undo history stores deep snapshots of BOTH gridA & gridB
+      let undoStack = [];
+
+      // Drag painting transient state
+      let isPainting = false;
+      let paintModeValue = null;
+      let strokeSnapshot = null; // { gridA, gridB }
+      let strokeDidChange = false;
+      let downCellCoords = null;
+      let draggedMultiple = false;
+      let startedOnSameBrush = false;
+
+      function loadState() {
+        // Load persisted theme (default dark)
+        try {
+          const savedTheme = localStorage.getItem(THEME_KEY);
+          state.theme = savedTheme === 'light' ? 'light' : 'dark';
+        } catch {
+          state.theme = 'dark';
+        }
+        applyThemeClass();
+
+        // 1. Try loading v3 native bi-weekly data
+        try {
+          const rawV3 = localStorage.getItem(DATA_KEY);
+          if (rawV3) {
+            const parsed = JSON.parse(rawV3);
+            if (Array.isArray(parsed.categories) && Array.isArray(parsed.plans) && parsed.plans.length > 0) {
+              const normalized = parsed.plans.map(normalizePlan).filter(Boolean);
+              if (normalized.length > 0) {
+                state.categories = parsed.categories;
+                state.plans = normalized;
+                state.activePlanId = parsed.activePlanId || normalized[0].id;
+                state.lang = parsed.lang === 'en' ? 'en' : 'jp';
+                state.selectedBrushId = state.categories.some(c => c.id === 'W')
+                  ? 'W'
+                  : (state.categories[0]?.id ?? null);
+                initCompareDefaults();
+                return;
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('Could not parse v3 planner data:', err);
+        }
+
+        // 2. First-time seed with bi-weekly 2026-Q3 and 2026 (Early),
+        //    plus automatic migration of any user-created custom plans from legacy v2 localStorage.
+        const nowIso = new Date().toISOString();
+        state.categories = DEFAULT_CATEGORIES.map(c => ({ ...c }));
+        const earlyGrid = buildDefaultEarlyGrid();
+        state.plans = [
+          {
+            id: 'plan-2026-q3',
+            name: '2026-Q3',
+            updatedAt: nowIso,
+            gridA: buildDefaultQ3GridA(),
+            gridB: buildDefaultQ3GridB(),
+          },
+          {
+            id: 'plan-2026-early',
+            name: '2026 (Early)',
+            updatedAt: nowIso,
+            gridA: cloneGrid(earlyGrid),
+            gridB: cloneGrid(earlyGrid),
+          },
+        ];
+
+        // Migrate any custom plans or categories from v2 without losing user work
+        try {
+          const rawV2 = localStorage.getItem(LEGACY_KEY);
+          if (rawV2) {
+            const parsedV2 = JSON.parse(rawV2);
+            if (Array.isArray(parsedV2.categories)) {
+              const existingCatIds = new Set(state.categories.map(c => c.id));
+              parsedV2.categories.forEach(c => {
+                if (c?.id && !existingCatIds.has(c.id)) {
+                  state.categories.push(c);
+                  existingCatIds.add(c.id);
+                }
+              });
+            }
+            if (Array.isArray(parsedV2.plans)) {
+              const seededIds = new Set(state.plans.map(p => p.id));
+              parsedV2.plans.forEach(p => {
+                if (p?.id && !seededIds.has(p.id)) {
+                  const migrated = normalizePlan(p);
+                  if (migrated) state.plans.push(migrated);
+                }
+              });
+            }
+            if (parsedV2.lang === 'en') state.lang = 'en';
+          }
+        } catch (err) {
+          console.warn('Legacy migration skipped:', err);
+        }
+
+        state.activePlanId = 'plan-2026-q3';
+        state.selectedBrushId = 'W';
+        initCompareDefaults();
+        saveState();
+      }
+
+      function initCompareDefaults() {
+        const early = state.plans.find(p => p.id === 'plan-2026-early');
+        const q3 = state.plans.find(p => p.id === 'plan-2026-q3');
+        if (early && q3) {
+          state.comparePlanAId = early.id;
+          state.comparePlanBId = q3.id;
+        } else if (state.plans.length >= 2) {
+          state.comparePlanAId = state.plans[1].id;
+          state.comparePlanBId = state.plans[0].id;
+        } else if (state.plans.length === 1) {
+          state.comparePlanAId = state.plans[0].id;
+          state.comparePlanBId = state.plans[0].id;
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(DATA_KEY, JSON.stringify({
+            version: 3,
+            categories: state.categories,
+            plans: state.plans,
+            activePlanId: state.activePlanId,
+            lang: state.lang,
+          }));
+        } catch (err) {
+          console.warn('Failed to persist planner data:', err);
+        }
+      }
+
+      function applyThemeClass() {
+        if (state.theme === 'dark') {
+          document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
+        }
+        try {
+          localStorage.setItem(THEME_KEY, state.theme);
+        } catch {}
+      }
+
+      function toggleTheme() {
+        state.theme = state.theme === 'dark' ? 'light' : 'dark';
+        applyThemeClass();
+        renderAllVisible();
+        updateCategoryPreviewCells();
+        showToast(state.theme === 'dark' ? 'Switched to Dark Mode' : 'Switched to Light Mode');
+      }
+
+      // ===================================================================
+      // 4. UTILITIES (STATS, FORMATTERS, DIALOG, TOAST, TOOLTIP)
+      // ===================================================================
+      function getActivePlan() {
+        return state.plans.find(p => p.id === state.activePlanId) || state.plans[0];
+      }
+
+      function getPlanById(id) {
+        return state.plans.find(p => p.id === id) || state.plans[0];
+      }
+
+      function getCategoryMap() {
+        const map = {};
+        state.categories.forEach(c => { map[c.id] = c; });
+        return map;
+      }
+
+      function getDayLabel(d, shortEn = false) {
+        if (state.lang === 'jp') return DAYS_JP[d];
+        return shortEn ? DAYS_EN[d].slice(0, 2) : DAYS_EN[d];
+      }
+
+      function pad2(n) {
+        return String(n).padStart(2, '0');
+      }
+
+      function formatStart(h) {
+        return `${pad2(h)}:00`;
+      }
+
+      function formatEnd(h) {
+        return `${pad2((h + 1) % 24)}:00`;
+      }
+
+      function formatRange(h) {
+        return `${formatStart(h)}–${formatEnd(h)}`;
+      }
+
+      /**
+       * Format hours cleanly: whole numbers as "53h", halves as "10.5h" (never "10.50h")
+       */
+      function formatHours(val) {
+        const rounded = Math.round(val * 10) / 10;
+        return Number.isInteger(rounded) ? `${rounded}h` : `${rounded.toFixed(1)}h`;
+      }
+
+      function formatSignedHours(val) {
+        const rounded = Math.round(val * 10) / 10;
+        const absStr = Number.isInteger(rounded) ? `${Math.abs(rounded)}h` : `${Math.abs(rounded).toFixed(1)}h`;
+        if (rounded > 0) return `+${absStr}`;
+        if (rounded < 0) return `-${absStr}`;
+        return '0h';
+      }
+
+      function formatDate(iso) {
+        if (!iso) return '';
+        try {
+          return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+        } catch {
+          return '';
+        }
+      }
+
+      function esc(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function countSingleGrid(grid) {
+        const catMap = getCategoryMap();
+        const counts = {};
+        state.categories.forEach(c => { counts[c.id] = 0; });
+        let assigned = 0;
+        let unassigned = 0;
+
+        for (let h = 0; h < 24; h++) {
+          for (let d = 0; d < 7; d++) {
+            const val = grid[h]?.[d] ?? null;
+            if (val && catMap[val]) {
+              counts[val] = (counts[val] || 0) + 1;
+              assigned++;
+            } else {
+              unassigned++;
+            }
+          }
+        }
+        return { counts, assigned, unassigned };
+      }
+
+      /**
+       * Compute bi-weekly stats for a plan across Week A, Week B, 2-Wk Total, and Weekly Average.
+       */
+      function computePlanStats(plan) {
+        const statA = countSingleGrid(plan.gridA);
+        const statB = countSingleGrid(plan.gridB);
+
+        const countsA = statA.counts;
+        const countsB = statB.counts;
+        const countsAvg = {};
+        const countsTotal = {};
+
+        state.categories.forEach(c => {
+          const a = countsA[c.id] || 0;
+          const b = countsB[c.id] || 0;
+          countsTotal[c.id] = a + b;
+          countsAvg[c.id] = (a + b) / 2;
+        });
+
+        let biweeklyDiffSlots = 0;
+        for (let h = 0; h < 24; h++) {
+          for (let d = 0; d < 7; d++) {
+            if ((plan.gridA[h]?.[d] ?? null) !== (plan.gridB[h]?.[d] ?? null)) {
+              biweeklyDiffSlots++;
+            }
+          }
+        }
+
+        return {
+          countsA,
+          countsB,
+          countsAvg,
+          countsTotal,
+          assignedA: statA.assigned,
+          assignedB: statB.assigned,
+          assignedAvg: (statA.assigned + statB.assigned) / 2,
+          assignedTotal: statA.assigned + statB.assigned,
+          unassignedA: statA.unassigned,
+          unassignedB: statB.unassigned,
+          unassignedAvg: (statA.unassigned + statB.unassigned) / 2,
+          unassignedTotal: statA.unassigned + statB.unassigned,
+          biweeklyDiffSlots,
+          hasBiweekly: biweeklyDiffSlots > 0,
+        };
+      }
+
+      function getModeHours(planStats, mode) {
+        if (mode === 'A') {
+          return { counts: planStats.countsA, assigned: planStats.assignedA, unassigned: planStats.unassignedA, denom: HOURS_PER_WEEK, label: 'Week A (168h)' };
+        }
+        if (mode === 'B') {
+          return { counts: planStats.countsB, assigned: planStats.assignedB, unassigned: planStats.unassignedB, denom: HOURS_PER_WEEK, label: 'Week B (168h)' };
+        }
+        if (mode === 'total') {
+          return { counts: planStats.countsTotal, assigned: planStats.assignedTotal, unassigned: planStats.unassignedTotal, denom: HOURS_PER_WEEK * 2, label: '2-Wk Total (336h)' };
+        }
+        return { counts: planStats.countsAvg, assigned: planStats.assignedAvg, unassigned: planStats.unassignedAvg, denom: HOURS_PER_WEEK, label: 'Avg / Wk (168h)' };
+      }
+
+      function showToast(message, type = 'default') {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        const tone = type === 'error'
+          ? 'bg-rose-600 text-white border-rose-500'
+          : type === 'success'
+            ? 'bg-emerald-600 text-white border-emerald-500'
+            : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-700 dark:border-slate-300';
+
+        el.className = `pointer-events-auto px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xl border transition-all duration-200 opacity-0 translate-y-2 ${tone}`;
+        el.textContent = message;
+        container.appendChild(el);
+        requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+        setTimeout(() => {
+          el.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => el.remove(), 220);
+        }, 2300);
+      }
+
+      // Floating tooltip positioning helper
+      const tooltipEl = document.getElementById('floating-tooltip');
+      function showTooltip(html, clientX, clientY) {
+        tooltipEl.innerHTML = html;
+        tooltipEl.classList.remove('hidden');
+        const pad = 14;
+        const rect = tooltipEl.getBoundingClientRect();
+        let x = clientX + pad;
+        let y = clientY + pad;
+        if (x + rect.width > window.innerWidth - 8) x = clientX - rect.width - pad;
+        if (y + rect.height > window.innerHeight - 8) y = clientY - rect.height - pad;
+        tooltipEl.style.left = `${Math.max(8, x)}px`;
+        tooltipEl.style.top = `${Math.max(8, y)}px`;
+      }
+      function hideTooltip() {
+        tooltipEl.classList.add('hidden');
+      }
+
+      // Custom Dialog Modal (zero browser alert/confirm/prompt)
+      let dialogResolver = null;
+      function openDialog({ title, message, showInput = false, defaultValue = '', placeholder = '', confirmText = 'Confirm', danger = false }) {
+        return new Promise((resolve) => {
+          dialogResolver = resolve;
+          const backdrop = document.getElementById('dialog-backdrop');
+          const inputWrap = document.getElementById('dialog-input-wrap');
+          const inputEl = document.getElementById('dialog-input');
+          const confirmBtn = document.getElementById('dialog-confirm-btn');
+
+          document.getElementById('dialog-title').textContent = title;
+          document.getElementById('dialog-message').textContent = message;
+          confirmBtn.textContent = confirmText;
+          confirmBtn.className = danger
+            ? 'px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 transition'
+            : 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white transition';
+
+          if (showInput) {
+            inputWrap.classList.remove('hidden');
+            inputEl.value = defaultValue;
+            inputEl.placeholder = placeholder;
+          } else {
+            inputWrap.classList.add('hidden');
+          }
+
+          backdrop.classList.remove('hidden');
+          setTimeout(() => {
+            if (showInput) { inputEl.focus(); inputEl.select(); }
+            else confirmBtn.focus();
+          }, 25);
+        });
+      }
+
+      function closeDialog(result) {
+        document.getElementById('dialog-backdrop').classList.add('hidden');
+        if (dialogResolver) {
+          const fn = dialogResolver;
+          dialogResolver = null;
+          fn(result);
+        }
+      }
+
+      // ===================================================================
+      // 5. UNDO STACK (CAPTURES BOTH gridA AND gridB)
+      // ===================================================================
+      function pushUndo(planId, gridASnapshot, gridBSnapshot) {
+        undoStack.push({
+          planId,
+          gridA: cloneGrid(gridASnapshot),
+          gridB: cloneGrid(gridBSnapshot),
+        });
+        if (undoStack.length > 50) undoStack.shift();
+        updateUndoButton();
+      }
+
+      function performUndo() {
+        if (undoStack.length === 0) return;
+        const last = undoStack.pop();
+        const plan = state.plans.find(p => p.id === last.planId);
+        if (plan) {
+          plan.gridA = last.gridA;
+          plan.gridB = last.gridB;
+          plan.updatedAt = new Date().toISOString();
+          if (state.activePlanId !== plan.id) {
+            state.activePlanId = plan.id;
+          }
+          saveState();
+          renderAllVisible();
+          showToast('Undid last change');
+        }
+        updateUndoButton();
+      }
+
+      function updateUndoButton() {
+        const btn = document.getElementById('btn-undo');
+        if (btn) btn.disabled = undoStack.length === 0;
+      }
+
+      // ===================================================================
+      // 6. HEADER & WEEK MODE TOOLBAR RENDERING
+      // ===================================================================
+      function renderHeader() {
+        const pBtn = document.getElementById('tab-btn-planner');
+        const cBtn = document.getElementById('tab-btn-compare');
+        const activeCls = 'px-3 py-1 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs';
+        const idleCls = 'px-3 py-1 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+        pBtn.className = state.activeTab === 'planner' ? activeCls : idleCls;
+        cBtn.className = state.activeTab === 'compare' ? activeCls : idleCls;
+
+        const sel = document.getElementById('header-plan-select');
+        sel.innerHTML = state.plans.map(p =>
+          `<option value="${esc(p.id)}" ${p.id === state.activePlanId ? 'selected' : ''}>${esc(p.name)}</option>`
+        ).join('');
+
+        const jpBtn = document.getElementById('lang-btn-jp');
+        const enBtn = document.getElementById('lang-btn-en');
+        const lActive = 'px-2 py-1 text-[11px] font-semibold rounded-md transition bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs';
+        const lIdle = 'px-2 py-1 text-[11px] font-medium rounded-md transition text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+        jpBtn.className = state.lang === 'jp' ? lActive : lIdle;
+        enBtn.className = state.lang === 'en' ? lActive : lIdle;
+
+        const active = getActivePlan();
+        const metaEl = document.getElementById('grid-saved-meta');
+        if (metaEl && active) {
+          const stats = computePlanStats(active);
+          const biNote = stats.hasBiweekly ? ` • ${stats.biweeklyDiffSlots} bi-weekly slot${stats.biweeklyDiffSlots === 1 ? '' : 's'}` : '';
+          metaEl.textContent = `${active.name}${biNote}`;
+        }
+      }
+
+      function renderWeekModeBar() {
+        const modes = [
+          { id: 'both', el: document.getElementById('week-mode-both') },
+          { id: 'A',    el: document.getElementById('week-mode-a') },
+          { id: 'B',    el: document.getElementById('week-mode-b') },
+        ];
+
+        const activeCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition flex items-center gap-1 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs';
+        const idleCls = 'px-2.5 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+
+        modes.forEach(m => {
+          m.el.className = state.weekViewMode === m.id ? activeCls : idleCls;
+        });
+
+        const hintEl = document.getElementById('week-mode-hint');
+        if (state.weekViewMode === 'both') {
+          hintEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300';
+          hintEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span><span>Painting both weeks</span>';
+        } else if (state.weekViewMode === 'A') {
+          hintEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/70 text-amber-700 dark:text-amber-300';
+          hintEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span>Editing Week A only (bi-weekly)</span>';
+        } else {
+          hintEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800/70 text-purple-700 dark:text-purple-300';
+          hintEl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-purple-500"></span><span>Editing Week B only (bi-weekly)</span>';
+        }
+      }
+
+      function switchTab(tab) {
+        state.activeTab = tab;
+        document.getElementById('view-planner').classList.toggle('hidden', tab !== 'planner');
+        document.getElementById('view-compare').classList.toggle('hidden', tab !== 'compare');
+        hideTooltip();
+        renderAllVisible();
+      }
+
+      // ===================================================================
+      // 7. TAB 1: CATEGORY BRUSH BAR & MANAGE CATEGORIES MODAL
+      // ===================================================================
+      function renderBrushPalette() {
+        const container = document.getElementById('brush-palette');
+        const dark = isDarkMode();
+
+        container.innerHTML = state.categories.map(cat => {
+          const vis = getCategoryVisuals(cat.color, dark);
+          const isSelected = state.selectedBrushId === cat.id;
+          return `
+            <button type="button"
+              data-brush-id="${esc(cat.id)}"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs transition ${isSelected
+                ? 'ring-2 ring-slate-900 dark:ring-sky-400 border-transparent shadow-sm scale-[1.01]'
+                : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60'}"
+              style="${isSelected ? `background-color:${vis.bg};` : ''}"
+              title="${esc(cat.name)}${cat.note ? ' — ' + esc(cat.note) : ''}"
+            >
+              <span class="px-1.5 py-0.5 rounded-md text-[11px] font-bold border leading-none"
+                style="background-color:${vis.bg}; border-color:${vis.border}; color:${vis.text};">
+                ${esc(cat.short)}
+              </span>
+              <span class="font-medium text-slate-700 dark:text-slate-200 max-w-[130px] truncate hidden sm:inline">${esc(cat.name)}</span>
+            </button>
+          `;
+        }).join('');
+
+        const eraserBtn = document.getElementById('btn-eraser');
+        const eraserActive = state.selectedBrushId === null;
+        eraserBtn.className = eraserActive
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-900 dark:border-sky-400 bg-slate-900 dark:bg-sky-500/20 text-white dark:text-sky-300 ring-2 ring-slate-900/20 dark:ring-sky-400/30 transition'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition';
+
+        const readout = document.getElementById('active-brush-readout');
+        const catMap = getCategoryMap();
+        if (eraserActive || !catMap[state.selectedBrushId]) {
+          readout.innerHTML = `<span class="w-2.5 h-2.5 rounded-sm border border-dashed border-slate-400 inline-block"></span><span>Brush: Eraser</span>`;
+        } else {
+          const c = catMap[state.selectedBrushId];
+          const v = getCategoryVisuals(c.color, dark);
+          readout.innerHTML = `
+            <span class="w-2.5 h-2.5 rounded-full inline-block" style="background-color:${v.dot};"></span>
+            <span>Brush: ${esc(c.short)} (${esc(c.name)})</span>
+          `;
+        }
+
+        container.querySelectorAll('[data-brush-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.selectedBrushId = btn.dataset.brushId;
+            renderBrushPalette();
+          });
+        });
+      }
+
+      // Manage Categories Modal
+      function renderCategoryPresets(selectedHex) {
+        const container = document.getElementById('cat-preset-swatches');
+        container.innerHTML = COLOR_PRESETS.map(hex => `
+          <button type="button" data-preset="${hex}"
+            class="w-5 h-5 rounded-md border transition ${selectedHex?.toLowerCase() === hex.toLowerCase()
+              ? 'ring-2 ring-slate-900 dark:ring-white border-white dark:border-slate-900 scale-110'
+              : 'border-black/15 hover:scale-105'}"
+            style="background-color:${hex}" title="${hex}"></button>
+        `).join('');
+
+        container.querySelectorAll('[data-preset]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            document.getElementById('cat-input-color').value = btn.dataset.preset;
+            renderCategoryPresets(btn.dataset.preset);
+            updateCategoryPreviewCells();
+          });
+        });
+      }
+
+      function updateCategoryPreviewCells() {
+        const pDark = document.getElementById('cat-preview-cell-dark');
+        const pLight = document.getElementById('cat-preview-cell-light');
+        if (!pDark || !pLight) return;
+        const shortVal = (document.getElementById('cat-input-short').value.trim() || 'L3').toUpperCase();
+        const hex = document.getElementById('cat-input-color').value || '#3b82f6';
+        const visDark = getCategoryVisuals(hex, true);
+        const visLight = getCategoryVisuals(hex, false);
+
+        pDark.textContent = shortVal;
+        pDark.style.backgroundColor = visDark.bgSolid;
+        pDark.style.borderColor = visDark.border;
+        pDark.style.color = visDark.text;
+
+        pLight.textContent = shortVal;
+        pLight.style.backgroundColor = visLight.bgSolid;
+        pLight.style.borderColor = visLight.border;
+        pLight.style.color = visLight.text;
+      }
+
+      function renderCategoryModalList() {
+        const list = document.getElementById('cat-modal-list');
+        const dark = isDarkMode();
+        if (state.categories.length === 0) {
+          list.innerHTML = `<div class="text-xs text-slate-400 dark:text-slate-500 text-center py-4">No categories defined yet.</div>`;
+          return;
+        }
+
+        list.innerHTML = state.categories.map(cat => {
+          const vis = getCategoryVisuals(cat.color, dark);
+          return `
+            <div class="flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/60">
+              <div class="w-10 h-8 rounded-lg border flex items-center justify-center text-xs font-bold shrink-0"
+                style="background-color:${vis.bg}; border-color:${vis.border}; color:${vis.text};">
+                ${esc(cat.short)}
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">${esc(cat.name)}</div>
+                <div class="text-[11px] text-slate-400 dark:text-slate-500 truncate">${esc(cat.note || 'No note')}</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-modal-edit-cat="${esc(cat.id)}"
+                  class="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  title="Edit category">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" data-modal-del-cat="${esc(cat.id)}"
+                  class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition"
+                  title="Delete category">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        lucide.createIcons();
+
+        list.querySelectorAll('[data-modal-edit-cat]').forEach(btn => {
+          btn.addEventListener('click', () => populateCategoryFormForEdit(btn.dataset.modalEditCat));
+        });
+        list.querySelectorAll('[data-modal-del-cat]').forEach(btn => {
+          btn.addEventListener('click', () => deleteCategory(btn.dataset.modalDelCat));
+        });
+      }
+
+      function resetCategoryForm() {
+        document.getElementById('cat-edit-id').value = '';
+        document.getElementById('cat-form-heading').textContent = 'Add New Category';
+        document.getElementById('cat-form-submit').textContent = 'Add Category';
+        document.getElementById('cat-form-reset-btn').classList.add('hidden');
+        document.getElementById('cat-input-short').value = '';
+        document.getElementById('cat-input-name').value = '';
+        document.getElementById('cat-input-note').value = '';
+        const nextHex = COLOR_PRESETS[state.categories.length % COLOR_PRESETS.length];
+        document.getElementById('cat-input-color').value = nextHex;
+        renderCategoryPresets(nextHex);
+        updateCategoryPreviewCells();
+      }
+
+      function populateCategoryFormForEdit(catId) {
+        const cat = state.categories.find(c => c.id === catId);
+        if (!cat) return;
+        document.getElementById('cat-edit-id').value = cat.id;
+        document.getElementById('cat-form-heading').textContent = `Edit Category (${cat.short})`;
+        document.getElementById('cat-form-submit').textContent = 'Save Changes';
+        document.getElementById('cat-form-reset-btn').classList.remove('hidden');
+        document.getElementById('cat-input-short').value = cat.short;
+        document.getElementById('cat-input-name').value = cat.name;
+        document.getElementById('cat-input-note').value = cat.note || '';
+        document.getElementById('cat-input-color').value = cat.color;
+        renderCategoryPresets(cat.color);
+        updateCategoryPreviewCells();
+        document.getElementById('cat-input-short').focus();
+      }
+
+      function openCategoryModal() {
+        resetCategoryForm();
+        renderCategoryModalList();
+        document.getElementById('cat-modal-backdrop').classList.remove('hidden');
+        lucide.createIcons();
+      }
+
+      function closeCategoryModal() {
+        document.getElementById('cat-modal-backdrop').classList.add('hidden');
+      }
+
+      async function deleteCategory(catId) {
+        const cat = state.categories.find(c => c.id === catId);
+        if (!cat) return;
+        const ok = await openDialog({
+          title: `Delete "${cat.name}"?`,
+          message: `Slots assigned to "${cat.short}" across Week A and Week B in all saved plans will become unassigned.`,
+          confirmText: 'Delete Category',
+          danger: true,
+        });
+        if (!ok) return;
+
+        state.plans.forEach(p => {
+          for (let h = 0; h < 24; h++) {
+            for (let d = 0; d < 7; d++) {
+              if (p.gridA[h][d] === catId) p.gridA[h][d] = null;
+              if (p.gridB[h][d] === catId) p.gridB[h][d] = null;
+            }
+          }
+        });
+        state.categories = state.categories.filter(c => c.id !== catId);
+        if (state.selectedBrushId === catId) {
+          state.selectedBrushId = state.categories[0]?.id ?? null;
+        }
+        saveState();
+        renderCategoryModalList();
+        renderAllVisible();
+        showToast(`Deleted "${cat.short}"`);
+      }
+
+      // ===================================================================
+      // 8. TAB 1: 24x7 INTERACTIVE BI-WEEKLY TIMETABLE
+      // ===================================================================
+      function renderTimetableHeader() {
+        const header = document.getElementById('timetable-header');
+        const startLbl = state.lang === 'jp' ? '始' : 'Start';
+        const endLbl = state.lang === 'jp' ? '終' : 'End';
+
+        let html = `
+          <div class="text-[11px] font-semibold text-slate-400 dark:text-slate-500 flex items-center justify-center py-1 rounded-md bg-slate-100/80 dark:bg-slate-950/70">${startLbl}</div>
+          <div class="text-[11px] font-semibold text-slate-400 dark:text-slate-500 flex items-center justify-center py-1 rounded-md bg-slate-100/80 dark:bg-slate-950/70">${endLbl}</div>
+        `;
+
+        for (let d = 0; d < 7; d++) {
+          const primary = state.lang === 'jp' ? DAYS_JP[d] : DAYS_EN[d];
+          const accent = d === 6
+            ? 'text-rose-600 dark:text-rose-400 bg-rose-50/80 dark:bg-rose-950/35'
+            : d === 5
+              ? 'text-sky-600 dark:text-sky-400 bg-sky-50/80 dark:bg-sky-950/35'
+              : 'text-slate-700 dark:text-slate-200 bg-slate-100/80 dark:bg-slate-950/70';
+          html += `<div class="text-xs font-bold flex items-center justify-center py-1 rounded-md ${accent}">${primary}</div>`;
+        }
+        header.innerHTML = html;
+      }
+
+      /**
+       * Generate inline style & inner HTML for any (h, d) cell given viewMode ('both' | 'A' | 'B')
+       */
+      function buildCellAppearance(valA, valB, viewMode, catMap, dark, isMini = false) {
+        const catA = valA ? catMap[valA] : null;
+        const catB = valB ? catMap[valB] : null;
+        const emptyVis = getEmptyVisuals(dark);
+        const differs = valA !== valB;
+
+        // Combined Bi-Weekly Diagonal Split-Cell when Week A != Week B
+        if (viewMode === 'both' && differs) {
+          const visA = catA ? getCategoryVisuals(catA.color, dark) : emptyVis;
+          const visB = catB ? getCategoryVisuals(catB.color, dark) : emptyVis;
+          const divider = dark ? 'rgba(226, 232, 240, 0.32)' : 'rgba(71, 85, 105, 0.28)';
+          const borderCol = dark ? 'rgba(148, 163, 184, 0.42)' : 'rgba(100, 116, 139, 0.35)';
+
+          const bgGrad = `linear-gradient(135deg, ${visA.bgSolid} 49.5%, ${divider} 49.5%, ${divider} 50.5%, ${visB.bgSolid} 50.5%)`;
+          const style = `background:${bgGrad}; border-color:${borderCol};`;
+
+          const lblA = catA ? esc(catA.short) : '';
+          const lblB = catB ? esc(catB.short) : '';
+          const txtCls = isMini ? 'text-[7px]' : 'text-[9px] sm:text-[9.5px]';
+          const padTL = isMini ? 'top-[0.5px] left-[2px]' : 'top-[1.5px] left-[3.5px]';
+          const padBR = isMini ? 'bottom-[0.5px] right-[2px]' : 'bottom-[1.5px] right-[3.5px]';
+
+          const inner = `
+            <span class="pointer-events-none absolute ${padTL} ${txtCls} font-bold leading-none" style="color:${visA.text}">${lblA}</span>
+            <span class="pointer-events-none absolute ${padBR} ${txtCls} font-bold leading-none" style="color:${visB.text}">${lblB}</span>
+          `;
+          return { style, inner };
+        }
+
+        // Single-value rendering (Both identical, Week A only, or Week B only)
+        const activeCat = viewMode === 'B' ? catB : catA;
+        let style;
+        let inner;
+
+        if (activeCat) {
+          const vis = getCategoryVisuals(activeCat.color, dark);
+          style = `background:${vis.bg}; border-color:${vis.border}; color:${vis.text};`;
+          inner = esc(activeCat.short);
+        } else {
+          style = `background:${emptyVis.bg}; border-color:${emptyVis.border}; color:${emptyVis.text};`;
+          inner = '';
+        }
+
+        // Corner dot indicator in Week A / Week B mode when this slot alternates
+        if ((viewMode === 'A' || viewMode === 'B') && differs) {
+          const dotSize = isMini ? 'w-[3.5px] h-[3.5px] top-[1px] right-[1px]' : 'w-[5px] h-[5px] top-[2px] right-[2px]';
+          const dotColor = viewMode === 'A' ? 'bg-amber-400 dark:bg-amber-300' : 'bg-purple-500 dark:bg-purple-400';
+          inner += `<span class="pointer-events-none absolute ${dotSize} rounded-full ${dotColor} ring-1 ring-white/80 dark:ring-slate-900/90"></span>`;
+        }
+
+        return { style, inner };
+      }
+
+      function updateSingleCellElement(cellEl, h, d) {
+        const plan = getActivePlan();
+        const catMap = getCategoryMap();
+        const { style, inner } = buildCellAppearance(
+          plan.gridA[h]?.[d] ?? null,
+          plan.gridB[h]?.[d] ?? null,
+          state.weekViewMode,
+          catMap,
+          isDarkMode(),
+          false
+        );
+        cellEl.setAttribute('style', style);
+        cellEl.innerHTML = inner;
+      }
+
+      function renderTimetableGrid() {
+        const body = document.getElementById('timetable-body');
+        const plan = getActivePlan();
+        const catMap = getCategoryMap();
+        const dark = isDarkMode();
+        const rowsHtml = [];
+
+        for (let h = 0; h < 24; h++) {
+          let cells = `
+            <div class="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums flex items-center justify-center h-[26px]">${formatStart(h)}</div>
+            <div class="text-[11px] font-medium text-slate-400/80 dark:text-slate-600 tabular-nums flex items-center justify-center h-[26px]">${formatEnd(h)}</div>
+          `;
+
+          for (let d = 0; d < 7; d++) {
+            const valA = plan.gridA[h]?.[d] ?? null;
+            const valB = plan.gridB[h]?.[d] ?? null;
+            const { style, inner } = buildCellAppearance(valA, valB, state.weekViewMode, catMap, dark, false);
+
+            cells += `
+              <div
+                class="grid-cell relative overflow-hidden h-[26px] rounded-[5px] border flex items-center justify-center text-[11px] font-bold tracking-tight cursor-crosshair hover:brightness-110 dark:hover:brightness-125"
+                data-h="${h}" data-d="${d}"
+                style="${style}"
+              >${inner}</div>
+            `;
+          }
+
+          rowsHtml.push(`<div class="grid grid-cols-[46px_46px_repeat(7,minmax(0,1fr))] gap-[3px]">${cells}</div>`);
+        }
+
+        body.innerHTML = rowsHtml.join('');
+      }
+
+      function cellMatchesValue(plan, h, d, value) {
+        if (state.weekViewMode === 'both') {
+          return plan.gridA[h][d] === value && plan.gridB[h][d] === value;
+        }
+        if (state.weekViewMode === 'A') {
+          return plan.gridA[h][d] === value;
+        }
+        return plan.gridB[h][d] === value;
+      }
+
+      function applyPaintToCell(cellEl, value) {
+        if (!cellEl || cellEl.dataset.h === undefined) return;
+        const h = Number(cellEl.dataset.h);
+        const d = Number(cellEl.dataset.d);
+        const plan = getActivePlan();
+
+        let changed = false;
+        if (state.weekViewMode === 'both') {
+          if (plan.gridA[h][d] !== value) { plan.gridA[h][d] = value; changed = true; }
+          if (plan.gridB[h][d] !== value) { plan.gridB[h][d] = value; changed = true; }
+        } else if (state.weekViewMode === 'A') {
+          if (plan.gridA[h][d] !== value) { plan.gridA[h][d] = value; changed = true; }
+        } else {
+          if (plan.gridB[h][d] !== value) { plan.gridB[h][d] = value; changed = true; }
+        }
+
+        if (!changed) return;
+        strokeDidChange = true;
+        updateSingleCellElement(cellEl, h, d);
+        renderDistribution();
+      }
+
+      function setupTimetableInteractions() {
+        const body = document.getElementById('timetable-body');
+
+        body.addEventListener('contextmenu', (e) => {
+          if (e.target.closest('.grid-cell')) e.preventDefault();
+        });
+
+        body.addEventListener('pointerdown', (e) => {
+          const cell = e.target.closest('.grid-cell');
+          if (!cell) return;
+          e.preventDefault();
+          hideTooltip();
+
+          const h = Number(cell.dataset.h);
+          const d = Number(cell.dataset.d);
+          const plan = getActivePlan();
+
+          strokeSnapshot = { gridA: cloneGrid(plan.gridA), gridB: cloneGrid(plan.gridB) };
+          strokeDidChange = false;
+          isPainting = true;
+          downCellCoords = { h, d, el: cell };
+          draggedMultiple = false;
+
+          // Right-click (button 2) always erases immediately
+          const isRightClick = e.button === 2;
+          paintModeValue = isRightClick ? null : state.selectedBrushId;
+
+          // If single-clicking a cell that already has the active brush (not eraser),
+          // defer clearing until pointerup unless user drags to extend into neighbor cells.
+          startedOnSameBrush = !isRightClick && paintModeValue !== null && cellMatchesValue(plan, h, d, paintModeValue);
+          if (!startedOnSameBrush) {
+            applyPaintToCell(cell, paintModeValue);
+          }
+        });
+
+        body.addEventListener('pointermove', (e) => {
+          if (isPainting) {
+            hideTooltip();
+            const target = document.elementFromPoint(e.clientX, e.clientY);
+            const cell = target?.closest?.('.grid-cell');
+            if (cell) {
+              const h = Number(cell.dataset.h);
+              const d = Number(cell.dataset.d);
+              if (downCellCoords && (h !== downCellCoords.h || d !== downCellCoords.d)) {
+                draggedMultiple = true;
+              }
+              const val = (e.buttons === 2) ? null : paintModeValue;
+              applyPaintToCell(cell, val);
+            }
+            return;
+          }
+
+          // Hover tooltip
+          const cell = e.target.closest('.grid-cell');
+          if (!cell) {
+            hideTooltip();
+            return;
+          }
+          const h = Number(cell.dataset.h);
+          const d = Number(cell.dataset.d);
+          const plan = getActivePlan();
+          const catMap = getCategoryMap();
+          const valA = plan.gridA[h]?.[d] ?? null;
+          const valB = plan.gridB[h]?.[d] ?? null;
+          const catA = valA ? catMap[valA] : null;
+          const catB = valB ? catMap[valB] : null;
+          const dayText = state.lang === 'jp' ? `${DAYS_JP[d]} (${DAYS_EN[d]})` : DAYS_EN[d];
+
+          if (valA !== valB) {
+            const labelA = catA ? `${esc(catA.short)} (${esc(catA.name)})` : 'Unassigned';
+            const labelB = catB ? `${esc(catB.short)} (${esc(catB.name)})` : 'Unassigned';
+            const dotA = catA ? getCategoryVisuals(catA.color, true).dot : '#475569';
+            const dotB = catB ? getCategoryVisuals(catB.color, true).dot : '#475569';
+            showTooltip(`
+              <div class="font-semibold text-white flex items-center justify-between gap-2">
+                <span>${dayText} ${formatRange(h)}</span>
+                <span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-bold">Bi-weekly</span>
+              </div>
+              <div class="mt-1 space-y-0.5 text-[11px]">
+                <div class="flex items-center gap-1.5 text-slate-200">
+                  <span class="w-2 h-2 rounded-full shrink-0" style="background-color:${dotA}"></span>
+                  <span class="text-slate-400 font-semibold">Week A:</span>
+                  <span>${labelA}</span>
+                </div>
+                <div class="flex items-center gap-1.5 text-slate-200">
+                  <span class="w-2 h-2 rounded-full shrink-0" style="background-color:${dotB}"></span>
+                  <span class="text-slate-400 font-semibold">Week B:</span>
+                  <span>${labelB}</span>
+                </div>
+              </div>
+            `, e.clientX, e.clientY);
+          } else if (catA) {
+            const vis = getCategoryVisuals(catA.color, true);
+            showTooltip(`
+              <div class="flex items-center gap-1.5 font-semibold text-white">
+                <span class="w-2 h-2 rounded-full inline-block" style="background-color:${vis.dot}"></span>
+                <span>${esc(catA.short)} — ${esc(catA.name)}</span>
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${dayText} • ${formatRange(h)} • Every week${catA.note ? ' • ' + esc(catA.note) : ''}</div>
+            `, e.clientX, e.clientY);
+          } else {
+            showTooltip(`
+              <div class="font-medium text-slate-300">Unassigned</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${dayText} • ${formatRange(h)}</div>
+            `, e.clientX, e.clientY);
+          }
+        });
+
+        body.addEventListener('pointerleave', () => {
+          if (!isPainting) hideTooltip();
+        });
+
+        const endStroke = () => {
+          if (!isPainting) return;
+          isPainting = false;
+
+          // Single click on already-painted cell clears it cleanly
+          if (startedOnSameBrush && !draggedMultiple && downCellCoords) {
+            applyPaintToCell(downCellCoords.el, null);
+          }
+
+          if (strokeDidChange && strokeSnapshot) {
+            const plan = getActivePlan();
+            pushUndo(plan.id, strokeSnapshot.gridA, strokeSnapshot.gridB);
+            plan.updatedAt = new Date().toISOString();
+            saveState();
+            renderHeader();
+          }
+
+          strokeSnapshot = null;
+          strokeDidChange = false;
+          downCellCoords = null;
+          draggedMultiple = false;
+          startedOnSameBrush = false;
+        };
+
+        window.addEventListener('pointerup', endStroke);
+        window.addEventListener('pointercancel', endStroke);
+      }
+
+      // ===================================================================
+      // 9. TAB 1: LIVE TIME DISTRIBUTION (DONUT + BREAKDOWN TABLE)
+      // ===================================================================
+      function getDistributionItems(plan, mode) {
+        const planStats = computePlanStats(plan);
+        const basis = getModeHours(planStats, mode);
+        const dark = isDarkMode();
+
+        const items = state.categories.map(cat => {
+          const vis = getCategoryVisuals(cat.color, dark);
+          const hoursA = planStats.countsA[cat.id] || 0;
+          const hoursB = planStats.countsB[cat.id] || 0;
+          return {
+            id: cat.id,
+            short: cat.short,
+            name: cat.name,
+            color: cat.color,
+            vis,
+            hours: basis.counts[cat.id] || 0,
+            hoursA,
+            hoursB,
+            differsAB: hoursA !== hoursB,
+            isUnassigned: false,
+          };
+        });
+
+        if (basis.unassigned > 0) {
+          items.push({
+            id: '__unassigned__',
+            short: '—',
+            name: 'Unassigned',
+            color: dark ? '#334155' : '#cbd5e1',
+            vis: {
+              bg: dark ? 'rgba(51,65,85,0.35)' : '#f1f5f9',
+              bgSolid: dark ? '#1e293b' : '#f1f5f9',
+              border: dark ? 'rgba(71,85,105,0.5)' : '#e2e8f0',
+              text: dark ? '#94a3b8' : '#64748b',
+              chart: dark ? '#334155' : '#cbd5e1',
+              dot: dark ? '#475569' : '#94a3b8',
+            },
+            hours: basis.unassigned,
+            hoursA: planStats.unassignedA,
+            hoursB: planStats.unassignedB,
+            differsAB: planStats.unassignedA !== planStats.unassignedB,
+            isUnassigned: true,
+          });
+        }
+
+        return { planStats, basis, items };
+      }
+
+      function renderDistribution() {
+        const plan = getActivePlan();
+        const { basis, items } = getDistributionItems(plan, state.distMode);
+        const dark = isDarkMode();
+
+        // Update stats basis toggle pills
+        document.getElementById('dist-total-badge').textContent = basis.label;
+        document.querySelectorAll('#dist-mode-bar [data-dist-mode]').forEach(btn => {
+          const active = btn.dataset.distMode === state.distMode;
+          btn.className = active
+            ? 'py-1 rounded-md text-[10.5px] font-semibold transition bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'py-1 rounded-md text-[10.5px] font-medium transition text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+        });
+
+        // SVG Donut Chart
+        const size = 160;
+        const cx = size / 2;
+        const cy = size / 2;
+        const r = 60;
+        const strokeW = 20;
+        const circ = 2 * Math.PI * r;
+        const trackColor = dark ? '#1e293b' : '#f1f5f9';
+
+        let offset = 0;
+        const segsHtml = items
+          .filter(it => it.hours > 0)
+          .map(it => {
+            const frac = it.hours / basis.denom;
+            const dash = frac * circ;
+            const seg = `
+              <circle
+                class="donut-segment"
+                data-hover-cat="${esc(it.id)}"
+                cx="${cx}" cy="${cy}" r="${r}"
+                fill="none"
+                stroke="${esc(it.vis.chart)}"
+                stroke-width="${strokeW}"
+                stroke-dasharray="${dash.toFixed(2)} ${(circ - dash).toFixed(2)}"
+                stroke-dashoffset="${(-offset).toFixed(2)}"
+                transform="rotate(-90 ${cx} ${cy})"
+              />
+            `;
+            offset += dash;
+            return seg;
+          }).join('');
+
+        const defaultCenterHtml = `
+          <span class="text-xl font-bold text-slate-900 dark:text-slate-100 leading-none tabular-nums">${formatHours(basis.assigned)}</span>
+          <span class="text-[10px] font-medium text-slate-400 dark:text-slate-500 mt-1">of ${basis.denom}h</span>
+          ${basis.unassigned > 0 ? `<span class="text-[9.5px] text-slate-400 dark:text-slate-500 mt-0.5">${formatHours(basis.unassigned)} free</span>` : ''}
+        `;
+
+        document.getElementById('donut-wrapper').innerHTML = `
+          <svg viewBox="0 0 ${size} ${size}" class="w-40 h-40 overflow-visible">
+            <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${trackColor}" stroke-width="${strokeW}" />
+            ${segsHtml}
+          </svg>
+          <div id="donut-center-label" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-3">
+            ${defaultCenterHtml}
+          </div>
+        `;
+
+        // Breakdown Table
+        const tbody = document.getElementById('distribution-tbody');
+        tbody.innerHTML = items.map(it => {
+          const pct = ((it.hours / basis.denom) * 100).toFixed(1);
+          const abNote = it.differsAB
+            ? `<div class="text-[10px] text-slate-400 dark:text-slate-500 font-normal tabular-nums leading-tight mt-0.5">A: ${it.hoursA}h / B: ${it.hoursB}h</div>`
+            : '';
+
+          return `
+            <tr data-hover-cat="${esc(it.id)}"
+              class="dist-row cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 ${it.isUnassigned ? 'italic opacity-75' : ''}">
+              <td class="py-1.5 pr-1 align-middle">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 leading-none"
+                    style="background-color:${it.vis.bg}; border-color:${it.vis.border}; color:${it.vis.text};">
+                    ${esc(it.short)}
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-slate-700 dark:text-slate-200 font-medium truncate max-w-[145px]" title="${esc(it.name)}">${esc(it.name)}</div>
+                    ${abNote}
+                  </div>
+                </div>
+              </td>
+              <td class="py-1.5 px-1.5 text-right font-semibold text-slate-800 dark:text-slate-100 tabular-nums whitespace-nowrap align-middle">${formatHours(it.hours)}</td>
+              <td class="py-1.5 pl-1.5 text-right tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-400 font-medium align-middle">${pct}%</td>
+            </tr>
+          `;
+        }).join('');
+
+        // Interactive hover sync between donut segments & breakdown rows
+        const itemMap = {};
+        items.forEach(it => { itemMap[it.id] = it; });
+
+        const applyHoverHighlight = (catId) => {
+          const centerEl = document.getElementById('donut-center-label');
+          if (!centerEl) return;
+
+          document.querySelectorAll('.donut-segment').forEach(seg => {
+            const id = seg.dataset.hoverCat;
+            if (!catId) {
+              seg.style.opacity = '1';
+              seg.setAttribute('stroke-width', String(strokeW));
+            } else if (id === catId) {
+              seg.style.opacity = '1';
+              seg.setAttribute('stroke-width', String(strokeW + 4));
+            } else {
+              seg.style.opacity = '0.25';
+              seg.setAttribute('stroke-width', String(strokeW));
+            }
+          });
+
+          document.querySelectorAll('.dist-row').forEach(row => {
+            const match = catId && row.dataset.hoverCat === catId;
+            row.classList.toggle('bg-slate-100/90', match && !dark);
+            row.classList.toggle('dark:bg-slate-800/80', match);
+          });
+
+          if (catId && itemMap[catId]) {
+            const it = itemMap[catId];
+            const pct = ((it.hours / basis.denom) * 100).toFixed(1);
+            centerEl.innerHTML = `
+              <span class="text-[11px] font-bold tracking-tight" style="color:${it.vis.text}">${esc(it.short)}</span>
+              <span class="text-lg font-bold text-slate-900 dark:text-slate-100 leading-tight tabular-nums">${formatHours(it.hours)}</span>
+              <span class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">${pct}%</span>
+            `;
+          } else {
+            centerEl.innerHTML = defaultCenterHtml;
+          }
+        };
+
+        document.querySelectorAll('[data-hover-cat]').forEach(el => {
+          el.addEventListener('mouseenter', () => applyHoverHighlight(el.dataset.hoverCat));
+          el.addEventListener('mouseleave', () => applyHoverHighlight(null));
+        });
+      }
+
+      // ===================================================================
+      // 10. TAB 2: SAVED PLANS MANAGER & SIDE-BY-SIDE COMPARISON
+      // ===================================================================
+      function renderSavedPlansGrid() {
+        const container = document.getElementById('saved-plans-grid');
+        document.getElementById('plans-count-badge').textContent = state.plans.length;
+        const dark = isDarkMode();
+
+        container.innerHTML = state.plans.map(plan => {
+          const isActive = plan.id === state.activePlanId;
+          const stats = computePlanStats(plan);
+
+          const segments = state.categories
+            .filter(c => (stats.countsAvg[c.id] || 0) > 0)
+            .map(c => {
+              const vis = getCategoryVisuals(c.color, dark);
+              const pct = ((stats.countsAvg[c.id] / HOURS_PER_WEEK) * 100).toFixed(2);
+              return `<div style="width:${pct}%; background-color:${vis.chart}" title="${esc(c.short)}: ${formatHours(stats.countsAvg[c.id])}/wk"></div>`;
+            }).join('');
+
+          const unSeg = stats.unassignedAvg > 0
+            ? `<div style="width:${((stats.unassignedAvg / HOURS_PER_WEEK) * 100).toFixed(2)}%; background-color:${dark ? '#1e293b' : '#e2e8f0'}" title="Unassigned: ${formatHours(stats.unassignedAvg)}/wk"></div>`
+            : '';
+
+          return `
+            <div class="flex flex-col justify-between p-3.5 rounded-xl border transition ${isActive
+              ? 'border-slate-900 dark:border-sky-500/70 bg-slate-50/80 dark:bg-slate-950/80 ring-1 ring-slate-900/10 dark:ring-sky-500/20'
+              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'}">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">${esc(plan.name)}</h3>
+                  <div class="flex items-center gap-1 shrink-0">
+                    ${stats.hasBiweekly ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/70" title="${stats.biweeklyDiffSlots} alternating slots between Week A & Week B">Bi-weekly</span>` : ''}
+                    ${isActive ? '<span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-900 dark:bg-sky-500/20 text-white dark:text-sky-300">Active</span>' : ''}
+                  </div>
+                </div>
+                <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+                  Updated ${formatDate(plan.updatedAt)} • ${formatHours(stats.assignedAvg)} / 168h avg
+                </p>
+
+                <div class="w-full h-2 rounded-full overflow-hidden flex bg-slate-100 dark:bg-slate-800 my-3">
+                  ${segments}${unSeg}
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                <button data-plan-load="${esc(plan.id)}"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${isActive
+                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white'}">
+                  ${isActive ? 'Open' : 'Load'}
+                </button>
+                <button data-plan-dup="${esc(plan.id)}"
+                  class="px-2 py-1 rounded-lg text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition">
+                  Duplicate
+                </button>
+                <button data-plan-rename="${esc(plan.id)}"
+                  class="px-2 py-1 rounded-lg text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition">
+                  Rename
+                </button>
+                <button data-plan-del="${esc(plan.id)}" ${state.plans.length <= 1 ? 'disabled' : ''}
+                  class="ml-auto p-1 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                  title="Delete plan">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        lucide.createIcons();
+
+        container.querySelectorAll('[data-plan-load]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.activePlanId = btn.dataset.planLoad;
+            saveState();
+            switchTab('planner');
+            showToast(`Loaded "${getActivePlan().name}"`);
+          });
+        });
+        container.querySelectorAll('[data-plan-dup]').forEach(btn => {
+          btn.addEventListener('click', () => duplicatePlanById(btn.dataset.planDup));
+        });
+        container.querySelectorAll('[data-plan-rename]').forEach(btn => {
+          btn.addEventListener('click', () => renamePlanById(btn.dataset.planRename));
+        });
+        container.querySelectorAll('[data-plan-del]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            if (state.plans.length <= 1) return;
+            const target = getPlanById(btn.dataset.planDel);
+            const ok = await openDialog({
+              title: `Delete "${target.name}"?`,
+              message: 'This saved schedule (both Week A and Week B) will be permanently deleted.',
+              confirmText: 'Delete Plan',
+              danger: true,
+            });
+            if (!ok) return;
+            state.plans = state.plans.filter(p => p.id !== target.id);
+            if (state.activePlanId === target.id) state.activePlanId = state.plans[0].id;
+            if (state.comparePlanAId === target.id) state.comparePlanAId = state.plans[0].id;
+            if (state.comparePlanBId === target.id) state.comparePlanBId = state.plans[state.plans.length - 1].id;
+            saveState();
+            renderAllVisible();
+            showToast(`Deleted "${target.name}"`);
+          });
+        });
+      }
+
+      async function duplicatePlanById(planId, switchToPlanner = false) {
+        const src = getPlanById(planId);
+        if (!src) return;
+        const name = await openDialog({
+          title: 'Save As New Plan',
+          message: `Create a new snapshot copied from "${src.name}" (preserves both Week A & Week B):`,
+          showInput: true,
+          defaultValue: '',
+          placeholder: 'e.g., 2026-Q4 or 2027-Q1',
+          confirmText: 'Create Plan',
+        });
+        if (!name) return;
+
+        const copy = {
+          id: 'plan-' + Date.now(),
+          name,
+          updatedAt: new Date().toISOString(),
+          gridA: cloneGrid(src.gridA),
+          gridB: cloneGrid(src.gridB),
+        };
+        state.plans.unshift(copy);
+        state.activePlanId = copy.id;
+        state.comparePlanAId = src.id;
+        state.comparePlanBId = copy.id;
+        saveState();
+        if (switchToPlanner) switchTab('planner');
+        else renderAllVisible();
+        showToast(`Created "${name}"`, 'success');
+      }
+
+      async function createBlankPlan() {
+        const name = await openDialog({
+          title: 'New Blank Plan',
+          message: 'Enter a name for the new empty bi-weekly schedule:',
+          showInput: true,
+          defaultValue: '',
+          placeholder: 'e.g., 2027-Q1',
+          confirmText: 'Create Blank',
+        });
+        if (!name) return;
+
+        const blank = {
+          id: 'plan-' + Date.now(),
+          name,
+          updatedAt: new Date().toISOString(),
+          gridA: createEmptyGrid(),
+          gridB: createEmptyGrid(),
+        };
+        state.plans.unshift(blank);
+        state.activePlanId = blank.id;
+        saveState();
+        switchTab('planner');
+        showToast(`Created blank plan "${name}"`, 'success');
+      }
+
+      async function renamePlanById(planId) {
+        const plan = getPlanById(planId);
+        if (!plan) return;
+        const name = await openDialog({
+          title: 'Rename Plan',
+          message: 'Update the name of this saved period:',
+          showInput: true,
+          defaultValue: plan.name,
+          confirmText: 'Save Name',
+        });
+        if (!name) return;
+        plan.name = name;
+        plan.updatedAt = new Date().toISOString();
+        saveState();
+        renderAllVisible();
+        showToast(`Renamed to "${name}"`);
+      }
+
+      function renderCompareView() {
+        renderSavedPlansGrid();
+
+        if (!state.plans.some(p => p.id === state.comparePlanAId)) {
+          state.comparePlanAId = state.plans[state.plans.length - 1]?.id || state.plans[0]?.id;
+        }
+        if (!state.plans.some(p => p.id === state.comparePlanBId)) {
+          state.comparePlanBId = state.plans[0]?.id;
+        }
+
+        // Update comparison basis pills
+        document.querySelectorAll('#compare-basis-bar [data-cmp-basis]').forEach(btn => {
+          const active = btn.dataset.cmpBasis === state.compareBasis;
+          btn.className = active
+            ? 'px-2 py-0.5 rounded-md text-[11px] font-semibold transition bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'px-2 py-0.5 rounded-md text-[11px] font-medium transition text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+        });
+
+        // Update diff view mode pills
+        document.querySelectorAll('#diff-view-bar [data-diff-view]').forEach(btn => {
+          const active = btn.dataset.diffView === state.diffViewMode;
+          btn.className = active
+            ? 'px-2 py-1 rounded-md text-[11px] font-semibold transition bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'px-2 py-1 rounded-md text-[11px] font-medium transition text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+        });
+
+        const selA = document.getElementById('compare-select-a');
+        const selB = document.getElementById('compare-select-b');
+        const makeOpts = (selectedId) => state.plans.map(p =>
+          `<option value="${esc(p.id)}" ${p.id === selectedId ? 'selected' : ''}>${esc(p.name)}</option>`
+        ).join('');
+        selA.innerHTML = makeOpts(state.comparePlanAId);
+        selB.innerHTML = makeOpts(state.comparePlanBId);
+
+        const planA = getPlanById(state.comparePlanAId);
+        const planB = getPlanById(state.comparePlanBId);
+        if (!planA || !planB) return;
+
+        document.getElementById('cmp-th-a').textContent = planA.name;
+        document.getElementById('cmp-th-b').textContent = planB.name;
+        document.getElementById('bar-legend-a').textContent = planA.name;
+        document.getElementById('bar-legend-b').textContent = planB.name;
+        document.getElementById('minigrid-title-a').textContent = planA.name;
+        document.getElementById('minigrid-title-b').textContent = planB.name;
+
+        const statsA = getModeHours(computePlanStats(planA), state.compareBasis);
+        const statsB = getModeHours(computePlanStats(planB), state.compareBasis);
+        document.getElementById('cmp-basis-label').textContent = statsA.label;
+
+        const dark = isDarkMode();
+        const rows = state.categories.map(c => ({
+          id: c.id,
+          short: c.short,
+          name: c.name,
+          vis: getCategoryVisuals(c.color, dark),
+          hA: statsA.counts[c.id] || 0,
+          hB: statsB.counts[c.id] || 0,
+          isUnassigned: false,
+        }));
+
+        if (statsA.unassigned > 0 || statsB.unassigned > 0) {
+          rows.push({
+            id: '__unassigned__',
+            short: '—',
+            name: 'Unassigned',
+            vis: {
+              bg: dark ? 'rgba(51,65,85,0.35)' : '#f1f5f9',
+              border: dark ? 'rgba(71,85,105,0.5)' : '#e2e8f0',
+              text: dark ? '#94a3b8' : '#64748b',
+              dot: dark ? '#475569' : '#94a3b8',
+            },
+            hA: statsA.unassigned,
+            hB: statsB.unassigned,
+            isUnassigned: true,
+          });
+        }
+
+        const maxDelta = Math.max(1, ...rows.map(r => Math.abs(r.hB - r.hA)));
+
+        // Delta Summary Table with visual difference bar
+        document.getElementById('compare-delta-tbody').innerHTML = rows.map(r => {
+          const pctA = (r.hA / HOURS_PER_WEEK) * 100;
+          const pctB = (r.hB / HOURS_PER_WEEK) * 100;
+          const dH = r.hB - r.hA;
+          const barPct = Math.min(50, (Math.abs(dH) / maxDelta) * 50);
+
+          let deltaCls = 'text-slate-400 dark:text-slate-500';
+          if (dH > 0) deltaCls = 'text-emerald-600 dark:text-emerald-400 font-semibold';
+          else if (dH < 0) deltaCls = 'text-rose-600 dark:text-rose-400 font-semibold';
+
+          const barFill = dH > 0
+            ? `<div class="absolute top-0 bottom-0 left-1/2 bg-emerald-500 dark:bg-emerald-400 rounded-r-full" style="width:${barPct.toFixed(1)}%"></div>`
+            : dH < 0
+              ? `<div class="absolute top-0 bottom-0 right-1/2 bg-rose-500 dark:bg-rose-400 rounded-l-full" style="width:${barPct.toFixed(1)}%"></div>`
+              : '';
+
+          return `
+            <tr class="${r.isUnassigned ? 'italic opacity-75' : ''}">
+              <td class="py-2 pr-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border leading-none shrink-0"
+                    style="background-color:${r.vis.bg}; border-color:${r.vis.border}; color:${r.vis.text};">${esc(r.short)}</span>
+                  <span class="font-medium text-slate-700 dark:text-slate-200 truncate max-w-[140px]">${esc(r.name)}</span>
+                </div>
+              </td>
+              <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap text-slate-600 dark:text-slate-300">
+                <span class="font-semibold">${formatHours(r.hA)}</span>
+                <span class="text-slate-400 dark:text-slate-500 text-[10.5px] ml-0.5">(${pctA.toFixed(1)}%)</span>
+              </td>
+              <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-100">
+                <span class="font-semibold">${formatHours(r.hB)}</span>
+                <span class="text-slate-400 dark:text-slate-500 text-[10.5px] ml-0.5">(${pctB.toFixed(1)}%)</span>
+              </td>
+              <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap ${deltaCls}">${formatSignedHours(dH)}</td>
+              <td class="py-2 pl-2 align-middle hidden sm:table-cell">
+                <div class="relative h-2 w-20 mx-auto rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div class="absolute top-0 bottom-0 left-1/2 w-px bg-slate-300 dark:bg-slate-600"></div>
+                  ${barFill}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        // Grouped Horizontal Bar Chart
+        const maxH = Math.max(1, ...rows.map(r => Math.max(r.hA, r.hB)));
+        document.getElementById('compare-bar-chart').innerHTML = rows.map(r => {
+          const wA = (r.hA / maxH) * 100;
+          const wB = (r.hB / maxH) * 100;
+          return `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 truncate pr-2">
+                  <span class="w-2 h-2 rounded-full inline-block shrink-0" style="background-color:${r.vis.dot}"></span>
+                  <span>${esc(r.short)}</span>
+                  <span class="font-normal text-slate-400 dark:text-slate-500 truncate">${esc(r.name)}</span>
+                </span>
+                <span class="text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                  ${formatHours(r.hA)} → <strong class="text-slate-800 dark:text-slate-100">${formatHours(r.hB)}</strong>
+                </span>
+              </div>
+              <div class="space-y-1">
+                <div class="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div class="h-full bg-slate-400 dark:bg-slate-600 rounded-full transition-all duration-300" style="width:${wA.toFixed(1)}%"></div>
+                </div>
+                <div class="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div class="h-full bg-sky-500 dark:bg-sky-400 rounded-full transition-all duration-300" style="width:${wB.toFixed(1)}%"></div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // Visual Schedule Diff Mini-Grids
+        renderDiffMiniGrids(planA, planB);
+      }
+
+      function slotDiffersBetweenPlans(planA, planB, h, d, diffViewMode) {
+        const a1 = planA.gridA[h]?.[d] ?? null;
+        const a2 = planA.gridB[h]?.[d] ?? null;
+        const b1 = planB.gridA[h]?.[d] ?? null;
+        const b2 = planB.gridB[h]?.[d] ?? null;
+        if (diffViewMode === 'A') return a1 !== b1;
+        if (diffViewMode === 'B') return a2 !== b2;
+        return a1 !== b1 || a2 !== b2;
+      }
+
+      function renderDiffMiniGrids(planA, planB) {
+        const catMap = getCategoryMap();
+        const dark = isDarkMode();
+        const highlight = state.highlightDiff;
+        const mode = state.diffViewMode;
+
+        let changed = 0;
+        for (let h = 0; h < 24; h++) {
+          for (let d = 0; d < 7; d++) {
+            if (slotDiffersBetweenPlans(planA, planB, h, d, mode)) changed++;
+          }
+        }
+
+        const pct = ((changed / HOURS_PER_WEEK) * 100).toFixed(1);
+        const modeText = mode === 'both' ? 'Combined (A & B)' : mode === 'A' ? 'Week A' : 'Week B';
+        document.getElementById('diff-summary-text').textContent =
+          changed === 0
+            ? `No differences in ${modeText} (0 slots changed).`
+            : `${changed} of ${HOURS_PER_WEEK} time slots differ in ${modeText} (${pct}%). Hover any cell to inspect.`;
+
+        const buildMiniHtml = (plan, otherPlan) => {
+          let html = '<div class="grid grid-cols-[36px_repeat(7,minmax(0,1fr))] gap-[2px] mb-1"><div></div>';
+          for (let d = 0; d < 7; d++) {
+            html += `<div class="text-[10px] font-semibold text-slate-400 dark:text-slate-500 text-center">${getDayLabel(d, true)}</div>`;
+          }
+          html += '</div><div class="flex flex-col gap-[2px]">';
+
+          for (let h = 0; h < 24; h++) {
+            html += '<div class="grid grid-cols-[36px_repeat(7,minmax(0,1fr))] gap-[2px]">';
+            html += `<div class="text-[9px] text-slate-400 dark:text-slate-500 tabular-nums flex items-center justify-end pr-1.5">${formatStart(h)}</div>`;
+
+            for (let d = 0; d < 7; d++) {
+              const valA = plan.gridA[h]?.[d] ?? null;
+              const valB = plan.gridB[h]?.[d] ?? null;
+              const isChanged = slotDiffersBetweenPlans(plan, otherPlan, h, d, mode);
+              const { style, inner } = buildCellAppearance(valA, valB, mode, catMap, dark, true);
+
+              let diffClass = 'border';
+              if (highlight) {
+                diffClass = isChanged
+                  ? 'border ring-[1.5px] ring-slate-900 dark:ring-amber-400 z-10'
+                  : 'border opacity-25';
+              }
+
+              html += `
+                <div class="diff-cell relative overflow-hidden h-[17px] rounded-[3px] flex items-center justify-center text-[8px] font-bold cursor-default ${diffClass}"
+                  style="${style}" data-h="${h}" data-d="${d}">${inner}</div>
+              `;
+            }
+            html += '</div>';
+          }
+          html += '</div>';
+          return html;
+        };
+
+        const cA = document.getElementById('minigrid-a');
+        const cB = document.getElementById('minigrid-b');
+        cA.innerHTML = buildMiniHtml(planA, planB);
+        cB.innerHTML = buildMiniHtml(planB, planA);
+
+        const formatSlotSummary = (plan, h, d) => {
+          const v1 = plan.gridA[h]?.[d] ?? null;
+          const v2 = plan.gridB[h]?.[d] ?? null;
+          const s1 = v1 && catMap[v1] ? catMap[v1].short : 'Empty';
+          const s2 = v2 && catMap[v2] ? catMap[v2].short : 'Empty';
+          if (mode === 'A') return s1;
+          if (mode === 'B') return s2;
+          return v1 === v2 ? s1 : `A:${s1} / B:${s2}`;
+        };
+
+        const attachDiffHover = (el) => {
+          el.onmousemove = (e) => {
+            const cell = e.target.closest('.diff-cell');
+            if (!cell) { hideTooltip(); return; }
+            const h = Number(cell.dataset.h);
+            const d = Number(cell.dataset.d);
+            const sumA = formatSlotSummary(planA, h, d);
+            const sumB = formatSlotSummary(planB, h, d);
+            const isChanged = slotDiffersBetweenPlans(planA, planB, h, d, mode);
+            const dayLbl = state.lang === 'jp' ? `${DAYS_JP[d]} (${DAYS_EN[d]})` : DAYS_EN[d];
+            const badge = isChanged
+              ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-[10px]">Changed</span>`
+              : '<span class="ml-1.5 text-[10px] text-slate-400">Same</span>';
+
+            showTooltip(`
+              <div class="font-semibold text-white flex items-center">${dayLbl} ${formatRange(h)}${badge}</div>
+              <div class="text-[11px] text-slate-300 mt-1">${esc(planA.name)}: <span class="text-white font-semibold">${esc(sumA)}</span></div>
+              <div class="text-[11px] text-slate-300">${esc(planB.name)}: <span class="text-white font-semibold">${esc(sumB)}</span></div>
+            `, e.clientX, e.clientY);
+          };
+          el.onmouseleave = hideTooltip;
+        };
+
+        attachDiffHover(cA);
+        attachDiffHover(cB);
+      }
+
+      // ===================================================================
+      // 11. EXPORT & IMPORT (JSON, EXCEL CSV, HIGH-DPI BI-WEEKLY PNG)
+      // ===================================================================
+      function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function sanitizeName(str) {
+        return str.replace(/[^a-zA-Z0-9_\-\u3000-\u9FFF]+/g, '_').replace(/^_+|_+$/g, '') || 'plan';
+      }
+
+      function exportJSON() {
+        const payload = {
+          version: 3,
+          exportedAt: new Date().toISOString(),
+          categories: state.categories,
+          plans: state.plans,
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        downloadBlob(blob, `timeblock-planner-backup-${new Date().toISOString().slice(0, 10)}.json`);
+        showToast('Exported JSON backup (Week A & Week B)', 'success');
+      }
+
+      function importJSON(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const parsed = JSON.parse(e.target.result);
+            if (!Array.isArray(parsed.plans) || !Array.isArray(parsed.categories)) {
+              throw new Error('Invalid TimeBlock Planner JSON file');
+            }
+            const existingCats = new Set(state.categories.map(c => c.id));
+            parsed.categories.forEach(c => {
+              if (c.id && c.short && c.name && !existingCats.has(c.id)) {
+                state.categories.push(c);
+                existingCats.add(c.id);
+              }
+            });
+
+            const existingPlans = new Set(state.plans.map(p => p.id));
+            let count = 0;
+            parsed.plans.forEach(raw => {
+              const norm = normalizePlan(raw);
+              if (norm) {
+                if (existingPlans.has(norm.id)) {
+                  norm.id = `${norm.id}-${Date.now()}-${count}`;
+                }
+                state.plans.unshift(norm);
+                existingPlans.add(norm.id);
+                count++;
+              }
+            });
+
+            if (count === 0) throw new Error('No valid 24x7 plans found');
+            saveState();
+            renderAllVisible();
+            showToast(`Imported ${count} plan(s)`, 'success');
+          } catch (err) {
+            showToast(`Import failed: ${err.message}`, 'error');
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      function exportCSV() {
+        const plan = getActivePlan();
+        const catMap = getCategoryMap();
+        const stats = computePlanStats(plan);
+        const days = state.lang === 'jp' ? DAYS_JP : DAYS_EN;
+        const startH = state.lang === 'jp' ? '始' : 'Start';
+        const endH = state.lang === 'jp' ? '終' : 'End';
+        const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+        const lines = [];
+        const shortOf = (val) => (val && catMap[val] ? catMap[val].short : '');
+
+        // Section 1: Combined Schedule (A/B for bi-weekly differences)
+        lines.push([`Plan: ${plan.name}`, stats.hasBiweekly ? 'Combined Bi-Weekly (A/B when alternating)' : 'Weekly Schedule'].map(q).join(','));
+        lines.push([startH, endH, ...days].map(q).join(','));
+        for (let h = 0; h < 24; h++) {
+          const row = [formatStart(h), formatEnd(h)];
+          for (let d = 0; d < 7; d++) {
+            const vA = plan.gridA[h]?.[d] ?? null;
+            const vB = plan.gridB[h]?.[d] ?? null;
+            row.push(vA === vB ? shortOf(vA) : `${shortOf(vA) || '-'}/${shortOf(vB) || '-'}`);
+          }
+          lines.push(row.map(q).join(','));
+        }
+
+        // Section 2 & 3: Separate Week A and Week B tables if bi-weekly differences exist
+        if (stats.hasBiweekly) {
+          const pushSingleTable = (label, grid) => {
+            lines.push('');
+            lines.push([`${plan.name} — ${label}`].map(q).join(','));
+            lines.push([startH, endH, ...days].map(q).join(','));
+            for (let h = 0; h < 24; h++) {
+              const row = [formatStart(h), formatEnd(h)];
+              for (let d = 0; d < 7; d++) row.push(shortOf(grid[h]?.[d] ?? null));
+              lines.push(row.map(q).join(','));
+            }
+          };
+          pushSingleTable('Week A (Odd Weeks)', plan.gridA);
+          pushSingleTable('Week B (Even Weeks)', plan.gridB);
+        }
+
+        // Summary Breakdown Table
+        lines.push('');
+        lines.push(['Summary Breakdown', plan.name].map(q).join(','));
+        lines.push(['Code', 'Category', 'Note', 'Week A (h)', 'Week B (h)', 'Avg / Wk (h)', '2-Wk Total (h)', 'Share (%)'].map(q).join(','));
+        state.categories.forEach(c => {
+          const hA = stats.countsA[c.id] || 0;
+          const hB = stats.countsB[c.id] || 0;
+          const avg = (hA + hB) / 2;
+          const pct = ((avg / HOURS_PER_WEEK) * 100).toFixed(1) + '%';
+          lines.push([c.short, c.name, c.note || '', hA, hB, avg, hA + hB, pct].map(q).join(','));
+        });
+        if (stats.unassignedTotal > 0) {
+          const pct = ((stats.unassignedAvg / HOURS_PER_WEEK) * 100).toFixed(1) + '%';
+          lines.push(['—', 'Unassigned', '', stats.unassignedA, stats.unassignedB, stats.unassignedAvg, stats.unassignedTotal, pct].map(q).join(','));
+        }
+
+        // UTF-8 BOM for clean Excel compatibility with Japanese headers
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        downloadBlob(blob, `${sanitizeName(plan.name)}-biweekly.csv`);
+        showToast(`Exported "${plan.name}" CSV`, 'success');
+      }
+
+      /**
+       * High-DPI 2x Theme-Matched Canvas PNG Export with True Diagonal Split-Cells
+       */
+      function exportPNG() {
+        const plan = getActivePlan();
+        const catMap = getCategoryMap();
+        const { basis, items } = getDistributionItems(plan, 'avg');
+        const dark = isDarkMode();
+        const mode = state.weekViewMode;
+        const days = state.lang === 'jp' ? DAYS_JP : DAYS_EN;
+        const startLbl = state.lang === 'jp' ? '始' : 'Start';
+        const endLbl = state.lang === 'jp' ? '終' : 'End';
+        const emptyVis = getEmptyVisuals(dark);
+
+        const T = dark ? {
+          pageBg: '#0b1120',
+          cardBg: '#0f172a',
+          cardBorder: '#1e293b',
+          headerBg: '#020617',
+          title: '#f8fafc',
+          text: '#e2e8f0',
+          muted: '#94a3b8',
+          subtle: '#64748b',
+          track: '#1e293b',
+          divider: 'rgba(226, 232, 240, 0.35)',
+          splitBorder: 'rgba(148, 163, 184, 0.45)',
+        } : {
+          pageBg: '#f8fafc',
+          cardBg: '#ffffff',
+          cardBorder: '#e2e8f0',
+          headerBg: '#f1f5f9',
+          title: '#0f172a',
+          text: '#1e293b',
+          muted: '#64748b',
+          subtle: '#94a3b8',
+          track: '#f1f5f9',
+          divider: 'rgba(71, 85, 105, 0.30)',
+          splitBorder: 'rgba(100, 116, 139, 0.35)',
+        };
+
+        const scale = 2;
+        const W = 1160;
+        const H = 830;
+        const canvas = document.createElement('canvas');
+        canvas.width = W * scale;
+        canvas.height = H * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+
+        const roundRect = (x, y, w, h, r) => {
+          ctx.beginPath();
+          ctx.moveTo(x + r, y);
+          ctx.arcTo(x + w, y, x + w, y + h, r);
+          ctx.arcTo(x + w, y + h, x, y + h, r);
+          ctx.arcTo(x, y + h, x, y, r);
+          ctx.arcTo(x, y, x + w, y, r);
+          ctx.closePath();
+        };
+
+        // Background
+        ctx.fillStyle = T.pageBg;
+        ctx.fillRect(0, 0, W, H);
+
+        const modeSubtitle = mode === 'both' ? 'Combined Bi-Weekly (A/B Split)' : mode === 'A' ? 'Week A (Odd Weeks)' : 'Week B (Even Weeks)';
+        ctx.fillStyle = T.title;
+        ctx.font = '700 21px Inter, system-ui, sans-serif';
+        ctx.fillText(`TimeBlock Planner — ${plan.name}`, 30, 38);
+
+        ctx.fillStyle = T.muted;
+        ctx.font = '500 12px Inter, system-ui, sans-serif';
+        ctx.fillText(`${modeSubtitle} • ${formatHours(basis.assigned)} / 168h avg • Exported ${formatDate(new Date().toISOString())}`, 30, 58);
+
+        // Left Card: 24x7 Timetable
+        const cX = 28, cY = 74, cW = 710, cH = 728;
+        roundRect(cX, cY, cW, cH, 14);
+        ctx.fillStyle = T.cardBg;
+        ctx.fill();
+        ctx.strokeStyle = T.cardBorder;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const padX = cX + 14;
+        const colTimeW = 46;
+        const gap = 4;
+        const cellW = (cW - 28 - (colTimeW * 2) - gap * 8) / 7;
+        const cellH = 24;
+        const headY = cY + 14;
+        const gridY = cY + 44;
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const drawHeaderPill = (x, w, text, color) => {
+          roundRect(x, headY, w, 22, 5);
+          ctx.fillStyle = T.headerBg;
+          ctx.fill();
+          ctx.fillStyle = color;
+          ctx.font = '700 11px Inter, system-ui, sans-serif';
+          ctx.fillText(text, x + w / 2, headY + 11.5);
+        };
+
+        drawHeaderPill(padX, colTimeW, startLbl, T.muted);
+        drawHeaderPill(padX + colTimeW + gap, colTimeW, endLbl, T.muted);
+        for (let d = 0; d < 7; d++) {
+          const x = padX + (colTimeW + gap) * 2 + d * (cellW + gap);
+          const colColor = d === 6 ? (dark ? '#fb7185' : '#e11d48') : d === 5 ? (dark ? '#38bdf8' : '#0284c7') : T.text;
+          drawHeaderPill(x, cellW, days[d], colColor);
+        }
+
+        // Draw 24 Hourly Rows
+        for (let h = 0; h < 24; h++) {
+          const y = gridY + h * (cellH + gap);
+
+          ctx.font = '500 10.5px Inter, system-ui, sans-serif';
+          ctx.fillStyle = T.muted;
+          ctx.fillText(formatStart(h), padX + colTimeW / 2, y + cellH / 2);
+          ctx.fillStyle = T.subtle;
+          ctx.fillText(formatEnd(h), padX + colTimeW + gap + colTimeW / 2, y + cellH / 2);
+
+          for (let d = 0; d < 7; d++) {
+            const x = padX + (colTimeW + gap) * 2 + d * (cellW + gap);
+            const valA = plan.gridA[h]?.[d] ?? null;
+            const valB = plan.gridB[h]?.[d] ?? null;
+            const catA = valA ? catMap[valA] : null;
+            const catB = valB ? catMap[valB] : null;
+            const differs = valA !== valB;
+
+            if (mode === 'both' && differs) {
+              const visA = catA ? getCategoryVisuals(catA.color, dark) : emptyVis;
+              const visB = catB ? getCategoryVisuals(catB.color, dark) : emptyVis;
+
+              // Clip to rounded cell and paint both triangles cleanly
+              ctx.save();
+              roundRect(x, y, cellW, cellH, 4.5);
+              ctx.clip();
+
+              // Top-left triangle (Week A)
+              ctx.beginPath();
+              ctx.moveTo(x, y);
+              ctx.lineTo(x + cellW, y);
+              ctx.lineTo(x, y + cellH);
+              ctx.closePath();
+              ctx.fillStyle = visA.bgSolid;
+              ctx.fill();
+
+              // Bottom-right triangle (Week B)
+              ctx.beginPath();
+              ctx.moveTo(x + cellW, y);
+              ctx.lineTo(x + cellW, y + cellH);
+              ctx.lineTo(x, y + cellH);
+              ctx.closePath();
+              ctx.fillStyle = visB.bgSolid;
+              ctx.fill();
+
+              // Diagonal divider line
+              ctx.beginPath();
+              ctx.moveTo(x + cellW, y);
+              ctx.lineTo(x, y + cellH);
+              ctx.strokeStyle = T.divider;
+              ctx.lineWidth = 1;
+              ctx.stroke();
+
+              // Top-left label (Week A)
+              if (catA) {
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                ctx.fillStyle = visA.text;
+                ctx.font = '700 9px Inter, system-ui, sans-serif';
+                ctx.fillText(catA.short, x + 4, y + 2.5);
+              }
+              // Bottom-right label (Week B)
+              if (catB) {
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'bottom';
+                ctx.fillStyle = visB.text;
+                ctx.font = '700 9px Inter, system-ui, sans-serif';
+                ctx.fillText(catB.short, x + cellW - 4, y + cellH - 2);
+              }
+
+              ctx.restore();
+
+              // Outer cell border
+              roundRect(x, y, cellW, cellH, 4.5);
+              ctx.strokeStyle = T.splitBorder;
+              ctx.lineWidth = 1;
+              ctx.stroke();
+
+              // Restore text alignment for next cell
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+            } else {
+              const activeCat = mode === 'B' ? catB : catA;
+              roundRect(x, y, cellW, cellH, 4.5);
+              if (activeCat) {
+                const vis = getCategoryVisuals(activeCat.color, dark);
+                ctx.fillStyle = vis.bgSolid;
+                ctx.fill();
+                ctx.strokeStyle = vis.border;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                ctx.fillStyle = vis.text;
+                ctx.font = '700 11px Inter, system-ui, sans-serif';
+                ctx.fillText(activeCat.short, x + cellW / 2, y + cellH / 2 + 0.5);
+              } else {
+                ctx.fillStyle = emptyVis.bgSolid;
+                ctx.fill();
+                ctx.strokeStyle = emptyVis.border;
+                ctx.lineWidth = 0.8;
+                ctx.stroke();
+              }
+
+              // Corner indicator dot in Week A / Week B mode
+              if ((mode === 'A' || mode === 'B') && differs) {
+                ctx.beginPath();
+                ctx.arc(x + cellW - 4.5, y + 4.5, 2.3, 0, Math.PI * 2);
+                ctx.fillStyle = mode === 'A' ? '#fbbf24' : '#c084fc';
+                ctx.fill();
+              }
+            }
+          }
+        }
+
+        // Right Card: Weekly Average Donut + Breakdown
+        const rX = 754, rY = 74, rW = 378, rH = 728;
+        roundRect(rX, rY, rW, rH, 14);
+        ctx.fillStyle = T.cardBg;
+        ctx.fill();
+        ctx.strokeStyle = T.cardBorder;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = T.title;
+        ctx.font = '700 14px Inter, system-ui, sans-serif';
+        ctx.fillText('Weekly Average Distribution', rX + 20, rY + 28);
+
+        // Donut Chart
+        const dCx = rX + rW / 2;
+        const dCy = rY + 132;
+        const dR = 64;
+        ctx.beginPath();
+        ctx.arc(dCx, dCy, dR, 0, Math.PI * 2);
+        ctx.strokeStyle = T.track;
+        ctx.lineWidth = 22;
+        ctx.stroke();
+
+        let angle = -Math.PI / 2;
+        items.forEach(it => {
+          if (it.hours <= 0) return;
+          const slice = (it.hours / basis.denom) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(dCx, dCy, dR, angle, angle + slice);
+          ctx.strokeStyle = it.vis.chart;
+          ctx.lineWidth = 22;
+          ctx.stroke();
+          angle += slice;
+        });
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = T.title;
+        ctx.font = '700 20px Inter, system-ui, sans-serif';
+        ctx.fillText(formatHours(basis.assigned), dCx, dCy - 5);
+        ctx.fillStyle = T.muted;
+        ctx.font = '500 11px Inter, system-ui, sans-serif';
+        ctx.fillText('of 168h / wk', dCx, dCy + 14);
+
+        // Breakdown rows
+        let rowY = rY + 230;
+        items.forEach(it => {
+          if (rowY > rY + rH - 46) return;
+          const pct = ((it.hours / basis.denom) * 100).toFixed(1);
+          const subLine = it.differsAB
+            ? `Week A: ${it.hoursA}h  •  Week B: ${it.hoursB}h`
+            : `${(it.hours / 7).toFixed(1)}h / day avg`;
+
+          roundRect(rX + 20, rowY, 34, 26, 6);
+          ctx.fillStyle = it.vis.bgSolid || it.vis.bg;
+          ctx.fill();
+          ctx.strokeStyle = it.vis.border;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = it.vis.text;
+          ctx.font = '700 11px Inter, system-ui, sans-serif';
+          ctx.fillText(it.short, rX + 37, rowY + 13.5);
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = T.text;
+          ctx.font = '600 12px Inter, system-ui, sans-serif';
+          const shortName = it.name.length > 26 ? it.name.slice(0, 25) + '…' : it.name;
+          ctx.fillText(shortName, rX + 64, rowY + 9);
+
+          ctx.fillStyle = T.subtle;
+          ctx.font = '400 10.5px Inter, system-ui, sans-serif';
+          ctx.fillText(subLine, rX + 64, rowY + 23);
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = T.title;
+          ctx.font = '700 12.5px Inter, system-ui, sans-serif';
+          ctx.fillText(formatHours(it.hours), rX + rW - 20, rowY + 9);
+
+          ctx.fillStyle = T.muted;
+          ctx.font = '500 10.5px Inter, system-ui, sans-serif';
+          ctx.fillText(`${pct}%`, rX + rW - 20, rowY + 23);
+
+          // Progress bar
+          roundRect(rX + 20, rowY + 34, rW - 40, 4, 2);
+          ctx.fillStyle = T.track;
+          ctx.fill();
+          const barW = ((rW - 40) * it.hours) / basis.denom;
+          if (barW > 0) {
+            roundRect(rX + 20, rowY + 34, barW, 4, 2);
+            ctx.fillStyle = it.vis.chart;
+            ctx.fill();
+          }
+
+          rowY += 56;
+        });
+
+        canvas.toBlob((blob) => {
+          if (blob) {
+            downloadBlob(blob, `${sanitizeName(plan.name)}-${mode}-${dark ? 'dark' : 'light'}.png`);
+            showToast(`Exported "${plan.name}" PNG`, 'success');
+          }
+        }, 'image/png');
+      }
+
+      // ===================================================================
+      // 12. RENDER ORCHESTRATION & EVENT BINDINGS
+      // ===================================================================
+      function renderAllVisible() {
+        renderHeader();
+        if (state.activeTab === 'planner') {
+          renderBrushPalette();
+          renderWeekModeBar();
+          renderTimetableHeader();
+          renderTimetableGrid();
+          renderDistribution();
+          updateUndoButton();
+        } else {
+          renderCompareView();
+        }
+        lucide.createIcons();
+      }
+
+      function bindEvents() {
+        // Generic Dialog listeners
+        const dialogInput = document.getElementById('dialog-input');
+        document.getElementById('dialog-cancel-btn').addEventListener('click', () => closeDialog(null));
+        document.getElementById('dialog-close-x').addEventListener('click', () => closeDialog(null));
+        document.getElementById('dialog-backdrop').addEventListener('click', (e) => {
+          if (e.target.id === 'dialog-backdrop') closeDialog(null);
+        });
+        document.getElementById('dialog-confirm-btn').addEventListener('click', () => {
+          const hasInput = !document.getElementById('dialog-input-wrap').classList.contains('hidden');
+          closeDialog(hasInput ? dialogInput.value.trim() : true);
+        });
+        dialogInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            closeDialog(dialogInput.value.trim());
+          }
+        });
+
+        // Navigation & Header controls
+        document.getElementById('tab-btn-planner').addEventListener('click', () => switchTab('planner'));
+        document.getElementById('tab-btn-compare').addEventListener('click', () => switchTab('compare'));
+        document.getElementById('theme-toggle-btn').addEventListener('click', toggleTheme);
+
+        document.getElementById('header-plan-select').addEventListener('change', (e) => {
+          state.activePlanId = e.target.value;
+          saveState();
+          renderAllVisible();
+          showToast(`Active plan: ${getActivePlan().name}`);
+        });
+
+        document.getElementById('header-new-plan-btn').addEventListener('click', () => {
+          duplicatePlanById(state.activePlanId, true);
+        });
+
+        document.getElementById('lang-btn-jp').addEventListener('click', () => {
+          state.lang = 'jp';
+          saveState();
+          renderAllVisible();
+        });
+        document.getElementById('lang-btn-en').addEventListener('click', () => {
+          state.lang = 'en';
+          saveState();
+          renderAllVisible();
+        });
+
+        // Bi-Weekly View & Paint Mode Controls
+        const setWeekMode = (mode) => {
+          state.weekViewMode = mode;
+          renderWeekModeBar();
+          renderTimetableGrid();
+          lucide.createIcons();
+        };
+        document.getElementById('week-mode-both').addEventListener('click', () => setWeekMode('both'));
+        document.getElementById('week-mode-a').addEventListener('click', () => setWeekMode('A'));
+        document.getElementById('week-mode-b').addEventListener('click', () => setWeekMode('B'));
+
+        // Copy A -> B and Copy B -> A (undoable)
+        document.getElementById('btn-copy-a-to-b').addEventListener('click', () => {
+          const plan = getActivePlan();
+          pushUndo(plan.id, plan.gridA, plan.gridB);
+          plan.gridB = cloneGrid(plan.gridA);
+          plan.updatedAt = new Date().toISOString();
+          saveState();
+          renderAllVisible();
+          showToast('Copied Week A → Week B (Undoable)', 'success');
+        });
+
+        document.getElementById('btn-copy-b-to-a').addEventListener('click', () => {
+          const plan = getActivePlan();
+          pushUndo(plan.id, plan.gridA, plan.gridB);
+          plan.gridA = cloneGrid(plan.gridB);
+          plan.updatedAt = new Date().toISOString();
+          saveState();
+          renderAllVisible();
+          showToast('Copied Week B → Week A (Undoable)', 'success');
+        });
+
+        // Distribution Basis Switcher
+        document.querySelectorAll('#dist-mode-bar [data-dist-mode]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.distMode = btn.dataset.distMode;
+            renderDistribution();
+          });
+        });
+
+        // Brush bar controls
+        document.getElementById('btn-eraser').addEventListener('click', () => {
+          state.selectedBrushId = state.selectedBrushId === null
+            ? (state.categories[0]?.id ?? null)
+            : null;
+          renderBrushPalette();
+        });
+
+        document.getElementById('btn-undo').addEventListener('click', performUndo);
+
+        document.getElementById('btn-clear-grid').addEventListener('click', async () => {
+          const plan = getActivePlan();
+          const scopeText = state.weekViewMode === 'both'
+            ? 'both Week A and Week B'
+            : state.weekViewMode === 'A'
+              ? 'Week A only'
+              : 'Week B only';
+          const ok = await openDialog({
+            title: `Clear ${scopeText} in "${plan.name}"?`,
+            message: `All 168 hourly blocks in ${scopeText} will be emptied. Press Undo (Ctrl+Z) anytime to restore.`,
+            confirmText: 'Clear Grid',
+            danger: true,
+          });
+          if (!ok) return;
+
+          pushUndo(plan.id, plan.gridA, plan.gridB);
+          if (state.weekViewMode === 'both') {
+            plan.gridA = createEmptyGrid();
+            plan.gridB = createEmptyGrid();
+          } else if (state.weekViewMode === 'A') {
+            plan.gridA = createEmptyGrid();
+          } else {
+            plan.gridB = createEmptyGrid();
+          }
+          plan.updatedAt = new Date().toISOString();
+          saveState();
+          renderAllVisible();
+          showToast(`Cleared ${scopeText}`);
+        });
+
+        // Manage Categories Modal
+        document.getElementById('btn-manage-categories').addEventListener('click', openCategoryModal);
+        document.getElementById('cat-modal-close').addEventListener('click', closeCategoryModal);
+        document.getElementById('cat-modal-backdrop').addEventListener('click', (e) => {
+          if (e.target.id === 'cat-modal-backdrop') closeCategoryModal();
+        });
+        document.getElementById('cat-form-reset-btn').addEventListener('click', resetCategoryForm);
+        document.getElementById('cat-input-short').addEventListener('input', updateCategoryPreviewCells);
+        document.getElementById('cat-input-color').addEventListener('input', (e) => {
+          renderCategoryPresets(e.target.value);
+          updateCategoryPreviewCells();
+        });
+
+        document.getElementById('cat-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const editId = document.getElementById('cat-edit-id').value;
+          const short = document.getElementById('cat-input-short').value.trim().toUpperCase();
+          const name = document.getElementById('cat-input-name').value.trim();
+          const note = document.getElementById('cat-input-note').value.trim();
+          const color = document.getElementById('cat-input-color').value;
+          if (!short || !name) return;
+
+          if (editId) {
+            const cat = state.categories.find(c => c.id === editId);
+            if (cat) {
+              cat.short = short;
+              cat.name = name;
+              cat.note = note;
+              cat.color = color;
+            }
+            showToast(`Updated "${short}"`, 'success');
+          } else {
+            const newId = 'cat-' + Date.now();
+            state.categories.push({ id: newId, short, name, note, color });
+            state.selectedBrushId = newId;
+            showToast(`Added "${short}"`, 'success');
+          }
+
+          saveState();
+          resetCategoryForm();
+          renderCategoryModalList();
+          renderAllVisible();
+        });
+
+        // Quick Export buttons (Tab 1)
+        document.getElementById('quick-export-png').addEventListener('click', exportPNG);
+        document.getElementById('quick-export-csv').addEventListener('click', exportCSV);
+        document.getElementById('quick-export-json').addEventListener('click', exportJSON);
+
+        // Compare & Plans controls (Tab 2)
+        document.getElementById('cmp-btn-blank').addEventListener('click', createBlankPlan);
+        document.getElementById('cmp-btn-dup-active').addEventListener('click', () => duplicatePlanById(state.activePlanId, false));
+        document.getElementById('cmp-btn-export-json').addEventListener('click', exportJSON);
+        document.getElementById('cmp-input-import-json').addEventListener('change', (e) => {
+          importJSON(e.target.files?.[0]);
+          e.target.value = '';
+        });
+
+        document.querySelectorAll('#compare-basis-bar [data-cmp-basis]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.compareBasis = btn.dataset.cmpBasis;
+            renderCompareView();
+          });
+        });
+
+        document.querySelectorAll('#diff-view-bar [data-diff-view]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.diffViewMode = btn.dataset.diffView;
+            renderCompareView();
+          });
+        });
+
+        document.getElementById('compare-select-a').addEventListener('change', (e) => {
+          state.comparePlanAId = e.target.value;
+          renderCompareView();
+        });
+        document.getElementById('compare-select-b').addEventListener('change', (e) => {
+          state.comparePlanBId = e.target.value;
+          renderCompareView();
+        });
+        document.getElementById('toggle-highlight-diff').addEventListener('change', (e) => {
+          state.highlightDiff = e.target.checked;
+          renderCompareView();
+        });
+
+        // Keyboard shortcuts: Ctrl+Z / Cmd+Z undo, Escape closes modals
+        window.addEventListener('keydown', (e) => {
+          const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !inField) {
+            e.preventDefault();
+            performUndo();
+          } else if (e.key === 'Escape') {
+            if (!document.getElementById('dialog-backdrop').classList.contains('hidden')) closeDialog(null);
+            else if (!document.getElementById('cat-modal-backdrop').classList.contains('hidden')) closeCategoryModal();
+          }
+        });
+
+        setupTimetableInteractions();
+      }
+
+      // Initialize app
+      loadState();
+      bindEvents();
+      renderAllVisible();
+    })();
+  </script>
+</body>
+</html>
